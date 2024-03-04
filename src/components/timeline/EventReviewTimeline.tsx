@@ -10,6 +10,7 @@ import {
 import EventSegment from "./EventSegment";
 import { useEventUtils } from "@/hooks/use-event-utils";
 import { ReviewSegment, ReviewSeverity } from "@/types/review";
+import ReviewTimeline from "./ReviewTimeline";
 
 export type EventReviewTimelineProps = {
   segmentDuration: number;
@@ -48,7 +49,6 @@ export function EventReviewTimeline({
   const scrollTimeRef = useRef<HTMLDivElement>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
   const handlebarTimeRef = useRef<HTMLDivElement>(null);
-  const observer = useRef<ResizeObserver | null>(null);
   const timelineDuration = useMemo(
     () => timelineStart - timelineEnd,
     [timelineEnd, timelineStart],
@@ -76,28 +76,6 @@ export function EventReviewTimeline({
       setIsDragging,
       handlebarTimeRef,
     });
-
-  function handleResize() {
-    // TODO: handle screen resize for mobile
-    // eslint-disable-next-line no-empty
-    if (timelineRef.current && contentRef.current) {
-    }
-  }
-
-  useEffect(() => {
-    if (contentRef.current) {
-      const content = contentRef.current;
-      observer.current = new ResizeObserver(() => {
-        handleResize();
-      });
-      observer.current.observe(content);
-      return () => {
-        observer.current?.unobserve(content);
-      };
-    }
-    // should only be calculated at beginning
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   // Generate segments for the timeline
   const generateSegments = useCallback(() => {
@@ -158,46 +136,19 @@ export function EventReviewTimeline({
   }, [isDragging, onHandlebarDraggingChange]);
 
   return (
-    <div
-      ref={timelineRef}
-      onMouseMove={handleMouseMove}
-      onTouchMove={handleMouseMove}
-      onMouseUp={handleMouseUp}
-      onTouchEnd={handleMouseUp}
-      className={`relative h-full overflow-y-scroll no-scrollbar bg-secondary ${
-        isDragging && showHandlebar ? "cursor-grabbing" : "cursor-auto"
-      }`}
+    <ReviewTimeline
+      timelineRef={timelineRef}
+      scrollTimeRef={scrollTimeRef}
+      handlebarTimeRef={handlebarTimeRef}
+      handleMouseMove={handleMouseMove}
+      handleMouseUp={handleMouseUp}
+      handleMouseDown={handleMouseDown}
+      segmentDuration={segmentDuration}
+      showHandlebar={showHandlebar}
+      isDragging={isDragging}
     >
-      <div className="flex flex-col">{segments}</div>
-      {showHandlebar && (
-        <div className={`absolute left-0 top-0 z-20 w-full `} role="scrollbar">
-          <div
-            className="flex items-center justify-center touch-none select-none"
-            onMouseDown={handleMouseDown}
-            onTouchStart={handleMouseDown}
-          >
-            <div
-              ref={scrollTimeRef}
-              className={`relative w-full ${
-                isDragging ? "cursor-grabbing" : "cursor-grab"
-              }`}
-            >
-              <div
-                className={`bg-destructive rounded-full mx-auto ${
-                  segmentDuration < 60 ? "w-16 md:w-20" : "w-12 md:w-16"
-                } h-5 flex items-center justify-center`}
-              >
-                <div
-                  ref={handlebarTimeRef}
-                  className="text-white text-[8px] md:text-xs z-10"
-                ></div>
-              </div>
-              <div className="absolute h-1 w-full bg-destructive top-1/2 transform -translate-y-1/2"></div>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+      {segments}
+    </ReviewTimeline>
   );
 }
 
