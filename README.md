@@ -86,7 +86,7 @@ All system documentation, architecture decision records, and specification manua
 - **Frontend**: Next.js, TypeScript
 - **Backend API**: NestJS, TypeScript, BullMQ
 - **AI Services**: Python 3.11+, FastAPI, OpenCV, PyTorch / InsightFace
-- **Database**: PostgreSQL 16+ with `pgvector` extension
+- **Database**: PostgreSQL 18+ with `pgvector` extension
 - **Cache / Job Queue**: Redis (cache, BullMQ, WebSocket fan-out, rate limiting — never the event bus)
 - **Event Bus / Video Stream**: MQTT (Mosquitto), go2rtc (integrated with Frigate)
 - **Deployment**: Docker Compose, Traefik (TLS termination)

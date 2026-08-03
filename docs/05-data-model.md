@@ -2,7 +2,7 @@
 
 ## 1. Relational & Vector Schema Overview
 
-Sentinel AI utilizes PostgreSQL 16+ as its primary persistent store. The schema integrates standard relational models with the `pgvector` extension for facial embedding searches and monthly range partitioning for high-volume detection event logs.
+Sentinel AI utilizes PostgreSQL 18+ as its primary persistent store. The schema integrates standard relational models with the `pgvector` extension for facial embedding searches and monthly range partitioning for high-volume detection event logs.
 
 Only **durable** events (per `02-srs.md` FR-EIS-02) are persisted here: person/object detections, rule matches, notifications sent, face recognitions, and recording bookmarks. Ephemeral events (camera heartbeats, CPU/memory stats) are handled in-memory by the Health & Observability service and are intentionally absent from this schema.
 
