@@ -1,0 +1,66 @@
+# 10 - Product Development Roadmap
+
+## 1. Incremental Milestone Delivery Plan
+
+The project follows an incremental release strategy designed to deliver immediate core value while laying modular foundations for advanced AI and multi-site capabilities. Each milestone is independently deployable, per the charter's Solo-Developer Maintainability goal.
+
+```mermaid
+flowchart LR
+    M0["M0: Foundation"] --> M1["M1: Intelligence Engine"]
+    M1 --> M2["M2: Behavioral Analytics"]
+    M2 --> M3["M3: Identity & Face Recognition"]
+    M3 --> M4["M4: Platform Expansion"]
+```
+
+---
+
+## Milestone 0: Foundation (MVP Core)
+- [x] Comprehensive documentation, specs, and architecture design.
+- [ ] Author the 8 foundational ADRs called out in `blueprint.md` (Frigate as NVR core, event-driven architecture, face provider abstraction, storage choice, hardware profiles, streaming, Redis responsibilities, local-first philosophy) — these lock in hard-to-reverse decisions and should land before implementation begins in earnest.
+- [ ] Frigate MQTT event ingestion service setup (NestJS), including durable/ephemeral event classification (FR-EIS-02).
+- [ ] PostgreSQL + `pgvector` database container setup; Redis + BullMQ queue setup; MQTT broker setup with authentication enabled.
+- [ ] Basic live stream integration via go2rtc/WebRTC, with MJPEG fallback.
+- [ ] Camera onboarding: add a camera via RTSP/ONVIF details, provisioned into Frigate without manual config edits (FR-API-03).
+- [ ] Recording playback: retrieve/proxy Frigate recordings for a camera and time range (FR-API-04).
+- [ ] Auth foundation: user login (JWT/RS256, Argon2id password hashing), single-admin model; audit logging enabled from this milestone onward, not deferred (`07-security.md` §5).
+- [ ] Hardware profile detection at startup, driving the initial (minimal) feature-flag system (FR-HOS-03).
+- [ ] Simple web dashboard showing active cameras, health metrics, and a real-time event log via WebSocket.
+- [ ] Single-command Docker Compose stack with TLS via Traefik and Docker Secrets for all credentials (no hardcoded secrets).
+
+## Milestone 1: Intelligence Engine
+- [ ] Polygon zone configuration interface on dashboard, backed by `/cameras/:id/zones` (FR-RES-01).
+- [ ] Rule engine supporting time-of-day, object-type, and zone-scoped rules, backed by `/rules` CRUD (FR-RES-02, FR-RES-04).
+- [ ] Threat scoring engine integration (`04-ai-design.md` §3), with per-event score breakdown stored for auditability.
+- [ ] Outbound notification channels: Telegram, Email, Push — with per-camera/zone rate limiting (FR-NFS-03) and channel configuration/test-send endpoints.
+- [ ] Storage estimation: per-camera disk usage/runway based on resolution, bitrate, and retention (FR-STORE-01).
+- [ ] Automated event history retention and partitioning cleanup jobs, configurable per camera (FR-STORE-03).
+
+## Milestone 2: Advanced Behavioral Analytics
+- [ ] Dwell time and loitering detection pipeline.
+- [ ] Standing detection analytics.
+- [ ] Repeated boundary crossing counter.
+- [ ] Dynamic threat score adjustments based on movement behavior (behavior multiplier, `04-ai-design.md` §3).
+- [ ] AI evaluation benchmark suite established (labeled clip set, precision/recall/false-positive tracking per `09-testing.md` §2.4) — behavior models don't ship without a baseline to regress against.
+
+## Milestone 3: Identity & Facial Recognition
+- [ ] `IFaceProvider` abstraction interface implementation.
+- [ ] Frigate-native face snapshot parser driver (Recommended-tier default).
+- [ ] Standalone Python InsightFace (ArcFace 512-d vector) driver (Performance-tier default).
+- [ ] Face profile enrollment UI (uploading photo, tagging names/roles, mapping to identity tier per `05-data-model.md` §3.4).
+- [ ] Unassigned face review queue for manual assign/reject (PRD US-05).
+- [ ] Visitor history per identity: first seen, last seen, visit count (FR-FRS-06) — explicitly named in the blueprint's Milestone 3 scope and previously missing from this roadmap.
+- [ ] Face recognition accuracy benchmarking across lighting/angle conditions, per provider (`04-ai-design.md` §5).
+
+## Milestone 4: Enterprise & Platform Expansion
+- [ ] Multi-site deployment and remote node management (schema groundwork: nullable `site_id` per `05-data-model.md` §5).
+- [ ] Fine-grained Role-Based Access Control (RBAC), replacing the single-admin model.
+- [ ] Multi-Factor Authentication (MFA) setup.
+- [ ] Additional notification channels: SMS, Discord, Slack, MQTT, generic Webhooks (deferred here per PRD §6 Out of Scope).
+- [ ] Home Assistant native integration component, consuming the `sentinel/events/*` MQTT topics already published from M1 onward (`06-api-spec.md` §3).
+- [ ] Plugin extension SDK and public REST/gRPC API.
+
+---
+
+## 2. Traceability
+
+Each milestone's checklist items map to functional requirements in `02-srs.md`, user stories in `01-prd.md`, and endpoints in `06-api-spec.md`. Where a blueprint-named deliverable (e.g. storage estimation, visitor history) was previously missing from a milestone, it has been added here rather than left implicit.

@@ -1,0 +1,95 @@
+# 07 - Security & Privacy Specification
+
+## 1. Security Architecture Principles
+
+Sentinel AI follows a **Local-First, Opt-In Egress model**: every core function (recording, detection, rule evaluation, dashboard) operates fully within the local network with no outbound dependency, and the only traffic ever permitted to leave the LAN is explicitly user-enabled (notification delivery, optional remote access). This is a narrower, more accurate framing than "zero-trust" — internal services trust each other within the Docker network by design (no inter-service mTLS in the current milestone); the trust boundary that matters is the LAN/WAN edge.
+
+```mermaid
+flowchart LR
+    subgraph LAN["Local Network (trusted)"]
+        FE["Next.js Dashboard"]
+        BE["NestJS API"]
+        PG[("PostgreSQL")]
+        AI["Python AI Services"]
+        REDIS["Redis"]
+        FRIGATE["Frigate / go2rtc"]
+        MQTT["MQTT Broker"]
+    end
+    subgraph WAN["External Network (untrusted, opt-in only)"]
+        TG["Telegram"]
+        SMTP["SMTP Email"]
+        PUSH["Push Notification Service"]
+    end
+    BE -.->|TLS, opt-in only| TG
+    BE -.->|TLS, opt-in only| SMTP
+    BE -.->|TLS, opt-in only| PUSH
+```
+
+No video, snapshot, or face embedding data is ever included in outbound traffic except an explicitly attached notification image the user has opted into (FR-NFS-02); bulk data never leaves the LAN.
+
+---
+
+## 2. Authentication & Authorization
+
+### 2.1 Password Hashing (Argon2id)
+All user passwords are hashed using Argon2id prior to storage in PostgreSQL (`users.password_hash`, per `05-data-model.md` §3.10):
+- **Memory Cost**: $65{,}536\text{ KB}$ ($64\text{ MB}$)
+- **Time Cost (Iterations)**: 3
+- **Parallelism**: 4 threads
+- **Salt**: 16 cryptographically random bytes generated via OS CSPRNG.
+
+### 2.2 Token Management
+- **Access Tokens**: Short-lived JWT (15-minute expiration), signed with **RS256** using a locally-generated asymmetric key pair (private key never leaves the backend container; rotating the key pair invalidates all outstanding tokens).
+- **Refresh Tokens**: Long-lived tokens (7 days) stored as `HttpOnly`, `SameSite=Strict` secure cookies to prevent XSS exfiltration. Issued/exchanged via `/auth/refresh`; revoked via `/auth/logout` (`06-api-spec.md` §1.1).
+- **WebSocket Authentication**: The Socket.io handshake requires a valid access token (passed as a handshake auth parameter, not a query string, to avoid leaking it into server logs); connections without a valid token are rejected before joining any room.
+
+### 2.3 Authorization Model
+- **Current (pre-Milestone 4)**: Single-admin model. Every authenticated user has full access; `users.role` exists in the schema but is not yet enforced beyond distinguishing "admin" from future roles.
+- **Milestone 4**: Full RBAC, replacing the single-admin model — see charter §7 and blueprint roadmap. MFA is also deferred to Milestone 4; until then, account security relies on Argon2id hashing and login rate limiting (§4).
+- This phased approach is a deliberate scope decision, not an oversight — it keeps the auth surface small while the platform is single-user, and is revisited before multi-user/multi-site features ship.
+
+---
+
+## 3. Secrets Management
+
+- **API keys and channel credentials** (Telegram bot token, SMTP credentials, push service keys) are sourced from environment variables or Docker Secrets — never hardcoded, logged, or committed to source control, per SRS NFR-SEC-04.
+- **Camera credentials**: RTSP/ONVIF URLs may embed `user:password@host`. These are stored in `cameras.rtsp_url` and must never be rendered in plaintext in the frontend, logs, or the `/cameras` list response — the API serializes a redacted form (`rtsp://***:***@host`) and returns full credentials only to the internal Frigate provisioning call.
+- **Future**: HashiCorp Vault integration is planned as an optional upgrade path for users who want centralized secret rotation (blueprint §Security); not required for MVP.
+
+---
+
+## 4. API & Network Security
+
+- **General Rate Limiting**: NestJS Throttler guards limit REST endpoint requests to 100 requests per minute per IP to prevent abuse.
+- **Auth-Specific Rate Limiting**: `/auth/login` is limited more strictly — 5 attempts per minute per IP with exponential backoff — since a 100/min ceiling is too permissive against credential brute-forcing. Repeated failures are written to the audit log (§5).
+- **CORS Protection**: Access control headers restricted strictly to configured local domain/IP origins.
+- **Input Validation**: All API request payloads validated via `class-validator` and `class-transformer` schemas to prevent SQL injection and remote code execution.
+- **Notification Rate Limiting**: A separate concern from API abuse protection — FR-NFS-03 caps outbound alerts per camera/zone (e.g. 1 per 60s) to prevent alert fatigue, not brute-force protection.
+
+---
+
+## 5. Audit Logging
+
+Per SRS NFR-SEC-05, the following actions are written to `audit_log` (`05-data-model.md` §3.10) from the first release, not deferred to a later milestone:
+- Login attempts (success and failure)
+- Rule and zone create/update/delete
+- Face profile enrollment, assignment, and rejection
+- Camera add/update/delete
+- Notification channel configuration changes
+
+Audit log entries are retained for a minimum of 1 year regardless of general event retention settings (`05-data-model.md` §4), since they exist specifically to support after-the-fact security review.
+
+---
+
+## 6. Data Privacy & Local Air-Gapping
+
+1. **No External Telemetry**: Sentinel AI contains zero analytics trackers, external CDN scripts, or third-party web fonts. All static dependencies are self-hosted locally.
+2. **Local AI Model Storage**: All ML model weights (InsightFace ArcFace, OpenCV models) are downloaded locally during build/deployment and loaded from local filesystem storage.
+3. **Video, Snapshots, and Embeddings Stay Local**: Recordings remain under Frigate's local storage; face embeddings and snapshots are never transmitted off the LAN except an attached image explicitly included in a user-configured notification. This directly implements the blueprint's Privacy First principle and SRS NFR-SEC-06.
+4. **Storage Encryption**: Database volumes and local snapshot paths support host-level disk encryption (e.g. LUKS on Linux / FileVault on macOS). This is complementary to, not a substitute for, the credential-specific handling in §3 — disk encryption protects data at rest if a drive is physically removed, but does not by itself keep RTSP credentials out of logs or API responses.
+
+---
+
+## 7. Traceability
+
+This document implements SRS §4.3 (NFR-SEC-01..06) in full, and is consumed by `06-api-spec.md` (auth endpoints, WebSocket handshake, audit-log endpoint) and `05-data-model.md` (`users`, `audit_log` tables).

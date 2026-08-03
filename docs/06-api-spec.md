@@ -1,0 +1,164 @@
+# 06 - API & Messaging Specification
+
+## 1. REST API Specification (NestJS Backend)
+
+Base URL: `https://<host>/api/v1` (TLS terminated at Traefik; plain HTTP only for local dev). All endpoints below require `Yes` auth unless noted, via a short-lived JWT (15 min) issued by `/auth/login`.
+
+### 1.1 Authentication & System
+| Method | Endpoint | Description | Auth Required |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/auth/login` | Authenticate user, return JWT access token & HTTP-only refresh cookie | No |
+| `POST` | `/auth/refresh` | Exchange refresh token for a new short-lived access token | No |
+| `POST` | `/auth/logout` | Invalidate the current refresh token | Yes |
+| `GET` | `/system/health` | Aggregated health: CPU, RAM, disk, per-camera online/offline, AI subsystem status | Yes |
+| `GET` | `/system/hardware-profile` | Detected hardware profile (Development/Budget/Recommended/Performance) and resulting enabled feature flags (FR-HOS-03) | Yes |
+| `GET` | `/audit-log` | Paginated audit trail (filter by user, action, date) — NFR-SEC-05 | Yes |
+
+### 1.2 Cameras & Live Streams
+| Method | Endpoint | Description | Auth Required |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/cameras` | List all registered video sources and live stream URLs | Yes |
+| `POST` | `/cameras` | Register a new camera (`name`, `rtsp_url` or ONVIF details, `source_type`); provisions it in Frigate without manual config edits (FR-API-03) | Yes |
+| `PUT` | `/cameras/:id` | Update camera name, connection details, or `retention_days` | Yes |
+| `DELETE` | `/cameras/:id` | Remove a camera (does not delete existing Frigate recordings) | Yes |
+| `GET` | `/cameras/:id/stream` | Get go2rtc WebRTC SDP configuration for direct streaming (MJPEG fallback if WebRTC unavailable) | Yes |
+| `GET` | `/cameras/:id/recordings` | Proxy/link to Frigate-managed recordings for a given time range (`from`, `to`) — playback (FR-API-04) | Yes |
+| `GET` | `/cameras/:id/storage-estimate` | Estimated storage usage/runway based on resolution, bitrate, and `retention_days` (FR-STORE-01) | Yes |
+
+### 1.3 Zones (FR-RES-01)
+| Method | Endpoint | Description | Auth Required |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/cameras/:id/zones` | List zones defined for a camera | Yes |
+| `POST` | `/cameras/:id/zones` | Create a polygonal zone (`name`, `polygon_coords`, `threat_multiplier`) | Yes |
+| `PUT` | `/zones/:id` | Update zone geometry or threat multiplier | Yes |
+| `DELETE` | `/zones/:id` | Remove a zone (cascades to dependent rules, per data model FK) | Yes |
+
+### 1.4 Rules (FR-RES-02, FR-RES-04)
+| Method | Endpoint | Description | Auth Required |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/rules` | List rules (filter by camera, zone, enabled) | Yes |
+| `POST` | `/rules` | Create a rule (`object_type`, `camera_id`/`zone_id`, `time_start`/`time_end`, `min_threat_score`) | Yes |
+| `PUT` | `/rules/:id` | Update rule conditions | Yes |
+| `PATCH` | `/rules/:id/enable` | Enable or disable a rule without deleting it | Yes |
+| `DELETE` | `/rules/:id` | Remove a rule | Yes |
+
+### 1.5 Events & Analytics
+| Method | Endpoint | Description | Auth Required |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/events` | Paginated event list. Filters: `camera`, `zone`, `threatScoreMin`, `dateFrom`/`dateTo`, `faceProfileId` (PRD US-09) | Yes |
+| `GET` | `/events/:id` | Detailed event payload including snapshot, timeline, behavior flags, and `threat_score_breakdown` | Yes |
+| `POST` | `/events/:id/bookmark` | Bookmark event to prevent automatic retention pruning; creates a `recording_bookmarks` row | Yes |
+| `GET` | `/analytics/summary` | Aggregate stats (event volume trends, zone activity) from the Analytics Service | Yes |
+
+### 1.6 Face Recognition Profiles (FR-FRS-01..06)
+| Method | Endpoint | Description | Auth Required |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/faces/profiles` | List registered face profiles | Yes |
+| `POST` | `/faces/profiles` | Create new face identity profile (`name`, `role`, `notes`) | Yes |
+| `PUT` | `/faces/profiles/:id` | Update profile name/role/notes | Yes |
+| `DELETE` | `/faces/profiles/:id` | Remove a profile and its enrolled embeddings | Yes |
+| `POST` | `/faces/profiles/:id/enroll` | Upload sample image to compute and store a new `pgvector` enrollment embedding | Yes |
+| `GET` | `/faces/profiles/:id/history` | Visitor history: first seen, last seen, visit count, recent recognitions (PRD US-05a, FR-FRS-06) | Yes |
+| `GET` | `/faces/unassigned` | List unassigned `face_recognitions` (snapshot + similarity) awaiting review (PRD US-05) | Yes |
+| `POST` | `/faces/recognitions/:id/assign` | Assign an unassigned recognition to a profile (`profile_id`) | Yes |
+| `POST` | `/faces/recognitions/:id/reject` | Reject/discard an unassigned recognition | Yes |
+
+### 1.7 Notifications (FR-NFS-01..04)
+| Method | Endpoint | Description | Auth Required |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/notifications/channels` | List configured channels (Telegram, email, push) and their enabled/rate-limit state | Yes |
+| `PUT` | `/notifications/channels/:channel` | Configure or disable a channel (credentials, alert threshold) | Yes |
+| `POST` | `/notifications/channels/:channel/test` | Send a test notification through the channel | Yes |
+| `GET` | `/notifications` | Paginated history of sent notifications (filter by camera, channel, date) | Yes |
+
+---
+
+## 2. WebSocket Gateway Specification
+
+URL: `wss://<host>/socket.io` (fanned out via Redis Pub/Sub per `03-architecture.md` §2.10)
+
+### 2.1 Server-to-Client Events
+
+#### `event:new`
+Emitted immediately when a detection event is persisted.
+```json
+{
+  "eventId": "c8a9f3b1-3e42-4912-892a-0a4e76812abc",
+  "cameraId": "front_door",
+  "objectType": "person",
+  "threatScore": 75,
+  "startTime": "2026-08-02T03:25:00Z",
+  "hasSnapshot": true
+}
+```
+
+#### `threat:alert`
+Emitted when an event threat score exceeds the configured alert threshold (e.g. Score $> 70$).
+```json
+{
+  "eventId": "c8a9f3b1-3e42-4912-892a-0a4e76812abc",
+  "severity": "CRITICAL",
+  "threatScore": 85,
+  "reasons": [
+    "Person loitering in Restricted Zone (Front Porch)",
+    "Time of day: 03:25 AM (Night Multiplier 1.5x)",
+    "Unrecognized face identity"
+  ]
+}
+```
+
+#### `face:recognition`
+Emitted when a face is matched (or left unassigned) against an event, so the dashboard can surface it for review without polling.
+```json
+{
+  "eventId": "c8a9f3b1-3e42-4912-892a-0a4e76812abc",
+  "profileId": null,
+  "similarity": 0.41,
+  "status": "unassigned"
+}
+```
+
+#### `notification:sent`
+Emitted after a notification is dispatched (or rate-limited/failed), so the dashboard can reflect delivery state in real time.
+```json
+{
+  "eventId": "c8a9f3b1-3e42-4912-892a-0a4e76812abc",
+  "channel": "telegram",
+  "status": "sent"
+}
+```
+
+#### `health:update`
+Emitted on a periodic interval and on state change (camera online/offline, CPU/memory, AI subsystem status) — backs FR-API-02's real-time health widget without requiring durable storage of ephemeral data.
+```json
+{
+  "cameraId": "front_door",
+  "online": true,
+  "cpuPercent": 42,
+  "memoryPercent": 61,
+  "aiStatus": "ok"
+}
+```
+
+---
+
+## 3. MQTT Topic Scheme
+
+The MQTT broker (Mosquitto by default; swappable per the platform's modularity principle) is the system's sole event bus — Redis is never used as a substitute (see `03-architecture.md` §4).
+
+| Topic Pattern | Publisher | Subscriber | Purpose |
+| :--- | :--- | :--- | :--- |
+| `frigate/events` | Frigate NVR | Event Ingest Service | Raw detection event stream (start, update, end) |
+| `frigate/stats` | Frigate NVR | Health & Observability Service | System performance, FPS, detector temperatures (ephemeral) |
+| `sentinel/events/processed` | Event Ingest Engine | WebSocket Gateway | Processed events with threat scores attached |
+| `sentinel/events/rule_matched` | Rule Engine | Local subscribers (e.g. future Home Assistant integration) | Durable "rule matched" events, published for local consumption (SRS IR-01) |
+| `sentinel/events/face_recognized` | Face Provider | Local subscribers | Durable "face recognized" events |
+| `sentinel/events/notification_sent` | Notification Engine | Local subscribers | Durable "notification sent" events |
+| `sentinel/recordings/bookmarked` | Backend API | Local subscribers | Durable "recording bookmarked" events |
+| `sentinel/commands/face_reindex` | NestJS API | Python AI Service | Trigger background re-indexing of vector embeddings |
+
+---
+
+## 4. Traceability
+
+Every endpoint group above maps to a functional requirement group in `02-srs.md`: §1.2–1.3 → EIS/API, §1.3 → RES, §1.5 → TAS, §1.6 → FRS, §1.7 → NFS, `/system/*` and `health:update` → HOS, `/cameras/:id/storage-estimate` → STORE.
