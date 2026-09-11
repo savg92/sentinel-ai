@@ -351,5 +351,62 @@ Sentinel AI implements automated background retention jobs managed via BullMQ, r
 ## 5. Open Extension Points
 
 Not implemented now, but the schema is designed not to block these later:
-- **Multi-site** (Milestone 4): a nullable `site_id` can be added to `cameras`, `users`, and `audit_log` without restructuring existing tables.
-- **RBAC** (Milestone 4): `users.role` is a single free-text column today; a `permissions` join table can be added without changing existing columns.
+- **Multi-site** (Milestone 4): a nullable `site_id` can be added to `cameras`, `users`, and `audit_log` without restructuring existing tables (see §6).
+- **RBAC** (Milestone 4): `users.role` is a single free-text column today; a `permissions` join table can be added without changing existing columns (see §6).
+
+---
+
+## 6. Multitenancy proposal (Milestone 4 — proposed, not yet enforced)
+
+Per ADR-009 (shared schema + `site_id` + Row-Level Security), tenancy is carried by a `site_id` scope with RLS as the backstop and API guards as primary enforcement. Nothing below is applied — all sketches are proposals.
+
+```sql
+-- PROPOSED — not applied
+CREATE TABLE sites (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    org VARCHAR(100) NOT NULL DEFAULT 'default',
+    name VARCHAR(100) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- PROPOSED — not applied
+CREATE TABLE memberships (
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    site_id UUID NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+    rbac_role VARCHAR(20) NOT NULL, -- 'Owner', 'Site-Admin', 'Operator', 'Viewer'
+    PRIMARY KEY (user_id, site_id)
+);
+
+-- PROPOSED — not applied
+CREATE TABLE permissions (
+    role VARCHAR(20) NOT NULL, -- RBAC role name
+    capability VARCHAR(100) NOT NULL, -- e.g. 'cameras.manage', 'rules.edit', 'faces.enroll'
+    PRIMARY KEY (role, capability)
+);
+```
+
+### Per-table `site_id` plan
+
+| Table | Tenant scope (proposed) |
+|---|---|
+| `cameras` | gets `site_id` directly (one site per camera) |
+| `zones` | via parent camera (no own column; inherits camera's site) |
+| `events` | via parent camera (partitioning unchanged; site resolved through `camera_id`) |
+| `rules` | gets `site_id` directly (site-scoped rule sets) |
+| `face_profiles` | global-per-site: profiles stay site-scoped (one enrollment per site) with rationale that identity tiers (`family`/`friend`/`service`/`unknown`) are household-specific and sharing them across sites would leak household membership |
+| `users` | via `memberships` (no direct `site_id`; a user holds one RBAC role per site) |
+| `audit_log` | gets `site_id` directly (per-tenant audit trail, 1-year retention retained) |
+
+### RLS sketch (proposed)
+
+```sql
+-- PROPOSED — not applied
+CREATE POLICY cameras_isolate_site ON cameras
+    USING (site_id = current_setting('app.site_id')::uuid);
+```
+
+The request-scoped `app.site_id` setting is set per transaction from the authenticated membership after the API guard checks; RLS then guarantees a missed guard cannot leak rows from another site.
+
+### Retention per site (extends §4)
+
+Per-camera `retention_days` continue to govern event partitions; site-level retention is the max of its cameras' windows, and `audit_log.site_id` partitions review per site without changing the 1-year minimum.
