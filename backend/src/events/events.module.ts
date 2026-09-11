@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
+import { DbModule } from '../db/db.module';
 import { EventsController } from './events.controller';
 import { EventsService } from './events.service';
 
-@Module({ controllers: [EventsController], providers: [EventsService], exports: [EventsService] })
+@Module({ imports: [DbModule], controllers: [EventsController], providers: [EventsService], exports: [EventsService] })
 export class EventsModule {}

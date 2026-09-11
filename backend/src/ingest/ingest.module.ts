@@ -1,6 +1,11 @@
-import { Injectable, Logger, Module, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger, Module, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
+import { Queue } from 'bullmq';
 import mqtt from 'mqtt';
+import { CamerasService } from '../cameras/cameras.service';
+import { CamerasModule } from '../cameras/cameras.module';
+import { EventsModule } from '../events/events.module';
 import { EventsService } from '../events/events.service';
+import { PIPELINE_QUEUE, PipelineModule, ScoreJob } from '../pipeline/pipeline.module';
 import { readSecret } from '../common/secrets';
 
 // Durable vs ephemeral per 02-srs.md FR-EIS-02.
@@ -12,7 +17,11 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
   private client?: mqtt.MqttClient;
   private backoffMs = 1000;
 
-  constructor(private readonly events: EventsService) {}
+  constructor(
+    private readonly events: EventsService,
+    private readonly cameras: CamerasService,
+    @Optional() @Inject(PIPELINE_QUEUE) private readonly queue: Queue<ScoreJob> | null,
+  ) {}
 
   onModuleInit() {
     if (process.env.SKIP_MQTT === '1') return; // tests / offline scaffold
@@ -29,7 +38,9 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
       this.backoffMs = 1000;
       this.client?.subscribe(['frigate/events', 'frigate/stats']);
     });
-    this.client.on('message', (topic, buf) => this.handle(topic, buf.toString()));
+    this.client.on('message', (topic, buf) => {
+      void this.handle(topic, buf.toString());
+    });
     // FR-EIS-04: exponential backoff reconnect, no durable-event loss (buffered in PG in full impl).
     this.client.on('close', () => {
       this.log.warn(`mqtt closed; reconnecting in ${this.backoffMs}ms`);
@@ -38,21 +49,34 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  handle(topic: string, raw: string) {
+  async handle(topic: string, raw: string) {
     if (topic === 'frigate/stats') return { ephemeral: true }; // → Health service, never persisted.
     try {
       const msg = JSON.parse(raw) as { id?: string; camera?: string; label?: string; type?: string };
       const kind = msg.type ?? msg.label ?? 'unknown';
       if (!DURABLE.has(kind) && kind !== 'person') return { ephemeral: true, kind };
-      // FR-EIS-03: persist BEFORE downstream BullMQ enqueue (TypeORM in full impl; in-memory here).
-      const persisted = this.events.ingest({
+      // FR-EIS-03: persist BEFORE any downstream enqueue.
+      const cameraId = await this.cameras.findOrCreatePlaceholder(msg.camera ?? 'unknown');
+      const persisted = await this.events.ingest({
         eventId: msg.id ?? `evt_${Date.now()}`,
-        cameraId: msg.camera ?? 'unknown',
+        cameraId,
         objectType: msg.label ?? 'person',
         threatScore: 0,
         startTime: new Date().toISOString(),
         hasSnapshot: false,
       });
+      // Downstream scoring is best-effort: a queue outage must never lose the persisted event.
+      if (this.queue) {
+        try {
+          await this.queue.add('score', {
+            eventId: persisted.eventId,
+            objectType: persisted.objectType,
+            hour: new Date(persisted.startTime).getHours(),
+          });
+        } catch (err) {
+          this.log.error(`enqueue failed for ${persisted.eventId}: ${(err as Error).message}`);
+        }
+      }
       return { durable: true, event: persisted };
     } catch (err) {
       this.log.error(`bad frigate payload: ${(err as Error).message}`);
@@ -61,5 +85,5 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
   }
 }
 
-@Module({ providers: [IngestService], exports: [IngestService] })
+@Module({ imports: [EventsModule, CamerasModule, PipelineModule], providers: [IngestService], exports: [IngestService] })
 export class IngestModule {}

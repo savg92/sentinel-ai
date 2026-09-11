@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { AuditService } from '../audit/audit.module';
 import { CamerasService } from './cameras.service';
 
 class CreateCameraDto {
@@ -11,23 +12,40 @@ class CreateCameraDto {
 
 @Controller('cameras')
 export class CamerasController {
-  constructor(private readonly cameras: CamerasService) {}
+  constructor(
+    private readonly cameras: CamerasService,
+    private readonly audit: AuditService,
+  ) {}
 
   @Get() list() { return this.cameras.list(); }
 
   @Post()
-  create(@Body() dto: CreateCameraDto) {
-    return this.cameras.create({
+  async create(@Body() dto: CreateCameraDto) {
+    const cam = await this.cameras.create({
       name: dto.name,
       rtspUrl: dto.rtspUrl,
       frigateId: dto.name.toLowerCase().replace(/\s+/g, '_'),
       sourceType: dto.sourceType ?? 'rtsp',
       retentionDays: dto.retentionDays ?? 90,
     });
+    this.audit.record('camera.create', 'camera', undefined);
+    return cam;
   }
 
-  @Put(':id') update(@Param('id') id: string, @Body() dto: Partial<CreateCameraDto>) { return { id, ...dto }; }
-  @Delete(':id') remove(@Param('id') id: string) { return { id, deleted: true }; }
+  @Put(':id')
+  async update(@Param('id') id: string, @Body() dto: Partial<CreateCameraDto>) {
+    const cam = await this.cameras.update(id, dto);
+    this.audit.record('camera.update', 'camera', undefined);
+    return cam;
+  }
+
+  @Delete(':id')
+  async remove(@Param('id') id: string) {
+    const res = await this.cameras.remove(id);
+    this.audit.record('camera.delete', 'camera', undefined);
+    return res;
+  }
+
   @Get(':id/stream') stream(@Param('id') id: string) { return this.cameras.stream(id); }
 
   @Get(':id/recordings')

@@ -1,4 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import type { PersistedEvent as EventRow } from '@prisma/client';
+import { PRISMA } from '../db/db.module';
+import type { Prisma } from '../db/db.module';
 
 export interface SentinelEvent {
   eventId: string;
@@ -12,32 +15,121 @@ export interface SentinelEvent {
   hasClip?: boolean;
 }
 
-// M0 in-memory store; durable Postgres persist-before-enqueue lands with TypeORM (FR-EIS-03).
+const toEvent = (e: EventRow): SentinelEvent => ({
+  eventId: e.id,
+  cameraId: e.cameraId,
+  objectType: e.objectType,
+  threatScore: e.threatScore,
+  threatScoreBreakdown: (e.threatScoreBreakdown as Record<string, number> | null) ?? undefined,
+  startTime: e.startTime.toISOString(),
+  endTime: e.endTime?.toISOString(),
+  hasSnapshot: e.hasSnapshot,
+  hasClip: e.hasClip,
+});
+
+export interface EventFilters {
+  camera?: string;
+  threatScoreMin?: number;
+  from?: string;
+  to?: string;
+}
+
 @Injectable()
 export class EventsService {
-  private readonly events = new Map<string, SentinelEvent>();
-  private readonly bookmarks = new Map<string, { eventId: string; note?: string }>();
+  private readonly memory = new Map<string, SentinelEvent>();
+  private readonly memoryBookmarks = new Map<string, { eventId: string; note?: string }>();
 
-  ingest(e: SentinelEvent): SentinelEvent {
-    this.events.set(e.eventId, e);
-    return e;
+  constructor(@Optional() @Inject(PRISMA) private readonly prisma: Prisma) {}
+
+  /** FR-EIS-03: durable persist. Callers enqueue downstream jobs only AFTER this resolves. */
+  async ingest(e: SentinelEvent): Promise<SentinelEvent> {
+    if (!this.prisma) {
+      this.memory.set(e.eventId, e);
+      return e;
+    }
+    const row = await this.prisma.persistedEvent.create({
+      data: {
+        // Frigate MQTT ids are uuids — reuse them; generated `evt_*` ids fall back to gen_random_uuid().
+        ...(e.eventId.startsWith('evt_') ? {} : { id: e.eventId }),
+        frigateEventId: e.eventId,
+        cameraId: e.cameraId,
+        objectType: e.objectType,
+        threatScore: e.threatScore,
+        threatScoreBreakdown: e.threatScoreBreakdown ?? undefined,
+        hasSnapshot: e.hasSnapshot,
+        hasClip: e.hasClip ?? false,
+        startTime: new Date(e.startTime),
+        endTime: e.endTime ? new Date(e.endTime) : null,
+      },
+    });
+    return toEvent(row);
   }
 
-  list(filters: { camera?: string; threatScoreMin?: number; from?: string; to?: string }) {
-    return [...this.events.values()].filter(
-      (e) =>
-        (!filters.camera || e.cameraId === filters.camera) &&
-        (!filters.threatScoreMin || e.threatScore >= filters.threatScoreMin) &&
-        (!filters.from || e.startTime >= filters.from) &&
-        (!filters.to || e.startTime <= filters.to),
-    );
+  async list(filters: EventFilters): Promise<SentinelEvent[]> {
+    if (!this.prisma) {
+      return [...this.memory.values()].filter(
+        (e) =>
+          (!filters.camera || e.cameraId === filters.camera) &&
+          (!filters.threatScoreMin || e.threatScore >= filters.threatScoreMin) &&
+          (!filters.from || e.startTime >= filters.from) &&
+          (!filters.to || e.startTime <= filters.to),
+      );
+    }
+    const rows = await this.prisma.persistedEvent.findMany({
+      where: {
+        ...(filters.camera ? { cameraId: filters.camera } : {}),
+        ...(filters.threatScoreMin ? { threatScore: { gte: filters.threatScoreMin } } : {}),
+        ...(filters.from || filters.to
+          ? { startTime: { ...(filters.from ? { gte: new Date(filters.from) } : {}), ...(filters.to ? { lte: new Date(filters.to) } : {}) } }
+          : {}),
+      },
+      orderBy: { startTime: 'desc' },
+      take: 200,
+    });
+    return rows.map(toEvent);
   }
 
-  get(id: string) { return this.events.get(id) ?? null; }
+  async get(id: string): Promise<SentinelEvent | null> {
+    const mem = this.memory.get(id);
+    if (mem || !this.prisma) return mem ?? null;
+    const row = await this.prisma.persistedEvent.findFirst({ where: { id } });
+    return row ? toEvent(row) : null;
+  }
 
-  bookmark(id: string, note?: string) {
-    // Creates a recording_bookmarks row (05-data-model.md §3.9); bookmarks survive retention pruning.
-    this.bookmarks.set(id, { eventId: id, note });
+  /** Pipeline worker: store the computed score + breakdown for auditability. */
+  async updateThreat(eventId: string, score: number, breakdown: Record<string, number>): Promise<void> {
+    const mem = this.memory.get(eventId);
+    if (mem) {
+      mem.threatScore = score;
+      mem.threatScoreBreakdown = breakdown;
+    }
+    if (this.prisma) {
+      const row = await this.prisma.persistedEvent.findFirst({ where: { id: eventId } });
+      if (row) {
+        await this.prisma.persistedEvent.update({
+          where: { id_startTime: { id: row.id, startTime: row.startTime } },
+          data: { threatScore: Math.round(score), threatScoreBreakdown: breakdown },
+        });
+      }
+    }
+  }
+
+  async bookmark(id: string, note?: string): Promise<{ eventId: string; bookmarked: boolean; note?: string }> {
+    // Bookmarks survive retention pruning; actual video stays under Frigate retention.
+    if (this.prisma) {
+      const evt = await this.get(id);
+      await this.prisma.recordingBookmark.create({
+        data: {
+          cameraId: evt?.cameraId ?? '',
+          eventId: id,
+          frigateRecordingId: id,
+          startTime: evt ? new Date(evt.startTime) : new Date(),
+          note: note ?? null,
+        },
+      });
+    } else {
+      this.memoryBookmarks.set(id, { eventId: id, note });
+    }
     return { eventId: id, bookmarked: true, note };
   }
 }

@@ -1,9 +1,10 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
-import { ThrottlerModule } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
-import { readSecret } from '../common/secrets';
+import { JwtAuthGuard } from './jwt.guard';
+import { AuditModule } from '../audit/audit.module';
+import { DbModule } from '../db/db.module';
 import * as fs from 'fs';
 
 function jwtKey(kind: 'PRIVATE' | 'PUBLIC'): string {
@@ -14,15 +15,13 @@ function jwtKey(kind: 'PRIVATE' | 'PUBLIC'): string {
 
 @Module({
   imports: [
-    JwtModule.register({ secret: jwtKey('PRIVATE'), signOptions: { algorithm: 'RS256', expiresIn: '15m' } }),
-    ThrottlerModule.forRoot([]),
+    DbModule,
+    AuditModule,
+    JwtModule.register({ privateKey: jwtKey('PRIVATE'), signOptions: { algorithm: 'RS256', expiresIn: '15m' } }),
   ],
   controllers: [AuthController],
-  providers: [AuthService],
-  exports: [AuthService],
+  providers: [AuthService, JwtAuthGuard],
+  // Re-export JwtModule so RealtimeModule's gateway can inject JwtService.
+  exports: [AuthService, JwtAuthGuard, JwtModule],
 })
-export class AuthModule {
-  static privateKey = jwtKey('PRIVATE');
-  static publicKey = jwtKey('PUBLIC');
-  static dbUrl = readSecret('DATABASE_URL', '');
-}
+export class AuthModule {}
