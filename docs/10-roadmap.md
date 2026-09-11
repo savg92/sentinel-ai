@@ -53,7 +53,12 @@ flowchart LR
 
 ## Milestone 4: Enterprise & Platform Expansion
 - [ ] Multi-site deployment and remote node management (schema groundwork: nullable `site_id` per `05-data-model.md` §5).
+  - [ ] Tenant roles landed (Owner/Site-Admin/Operator/Viewer) per `07-security.md` §2.4.
+  - [ ] View-area scoping (Site × Camera-Zone × Data-class) per `07-security.md` §2.5.
+  - [ ] RLS groundwork (sites/memberships/permissions + policies) per `05-data-model.md` §6.
+  - [ ] Per-tenant audit (`audit_log.site_id`, 1-year retention) per `05-data-model.md` §6.
 - [ ] Fine-grained Role-Based Access Control (RBAC), replacing the single-admin model.
+  - [ ] Tenant contracts (`X-Site-ID` header, 403 matrix, WS rooms, MQTT ACLs) per `06-api-spec.md` §1.0/1.8 and ADR-009.
 - [ ] Multi-Factor Authentication (MFA) setup.
 - [ ] Additional notification channels: SMS, Discord, Slack, MQTT, generic Webhooks (deferred here per PRD §6 Out of Scope).
 - [ ] Home Assistant native integration component, consuming the `sentinel/events/*` MQTT topics already published from M1 onward (`06-api-spec.md` §3).

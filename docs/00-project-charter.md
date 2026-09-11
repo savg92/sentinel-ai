@@ -80,6 +80,7 @@ Full architectural rationale is captured in the ADRs (see §7) and `03-architect
 - Authentication via JWT with refresh tokens; MFA planned for a later milestone.
 - Passwords hashed with Argon2id.
 - Role-based access control (RBAC) targeted for Milestone 4.
+- Multi-site RBAC multitenancy targeted M4 (see ADR-009; single-admin until then).
 - Secrets managed via environment variables and Docker Secrets, with Vault integration as a future option.
 - Audit logging enabled from the outset.
 - All video, embeddings, and inference stay on local infrastructure by default; any cloud integration is opt-in and disclosed.
@@ -108,7 +109,7 @@ Delivery is incremental across five milestones, each independently deployable:
 | 1 – Intelligence | Rule engine, zones, notifications, event history, storage estimation |
 | 2 – Behavior | Standing detection, loitering, repeated crossings, threat scoring |
 | 3 – Identity | Face provider abstraction, enrollment, recognition, visitor history |
-| 4 – Platform | Multi-site management, RBAC, MFA, plugin system, public API, integrations |
+| 4 – Platform | Multi-site management, RBAC, MFA, plugin system, public API, integrations (+ tenant roles/view areas per ADR-009) |
 
 Detailed scope per milestone lives in `10-roadmap.md`.
 
