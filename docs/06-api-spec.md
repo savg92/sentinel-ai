@@ -193,4 +193,4 @@ The MQTT broker (Mosquitto by default; swappable per the platform's modularity p
 
 ## 4. Traceability
 
-Every endpoint group above maps to a functional requirement group in `02-srs.md`: §1.2–1.3 → EIS/API, §1.3 → RES, §1.5 → TAS, §1.6 → FRS, §1.7 → NFS, `/system/*` and `health:update` → HOS, `/cameras/:id/storage-estimate` → STORE. Multitenancy deltas (§1.0 tenant context, §1.8 role matrix, WS `site:{id}` rooms, MQTT ACLs) implement SRS §3.9 FR-MT-01..04 (proposed) per ADR-009.
+Every endpoint group above maps to a functional requirement group in `02-srs.md`: §1.2–1.3 → EIS/API, §1.3 → RES, §1.5 → TAS, §1.6 → FRS, §1.7 → NFS, `/system/*` and `health:update` → HOS, `/cameras/:id/storage-estimate` → STORE. Multitenancy deltas (§1.0 tenant context, §1.8 role matrix, WS `site:{id}` rooms, MQTT ACLs) implement SRS §3.9 FR-MT-01..04 (proposed) per ADR-009. Machine-readable surface for agents (CLI commands plus stdio MCP tools) is specified in `11-agent-interface.md` §§1–6 per ADR-010 (proposed).

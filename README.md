@@ -66,6 +66,7 @@ All system documentation, architecture decision records, and specification manua
 9. [08 Deployment & Infrastructure](./docs/08-deployment.md) — Docker Compose, TLS via Traefik, secrets, hardware-profile overrides, update strategy.
 10. [09 Testing Strategy](./docs/09-testing.md) — Full testing pyramid: unit, integration, E2E, AI evaluation, performance, reliability, security, hardware validation.
 11. [10 Product Roadmap](./docs/10-roadmap.md) — Milestone breakdown from Foundation (M0) to Platform (M4).
+12. [11 Agent Interface](./docs/11-agent-interface.md) — Agent-operable CLI commands plus stdio MCP tool mirror with contract mapping (proposed, Milestone 4).
 
 ### Architecture Decision Records (ADRs)
 - [ADR-001: Frigate as NVR Core](./docs/adr/ADR-001-frigate.md)
@@ -77,6 +78,7 @@ All system documentation, architecture decision records, and specification manua
 - [ADR-007: Redis Responsibilities & Boundaries](./docs/adr/ADR-007-redis-responsibilities.md)
 - [ADR-008: Local-First Philosophy & Optional Outbound Services](./docs/adr/ADR-008-local-first.md)
 - [ADR-009: Shared-Schema Multitenancy with site_id + Row-Level Security](./docs/adr/ADR-009-multitenancy.md)
+- [ADR-010: Agent Interface — Spec a `sentinel` CLI plus a stdio MCP Tool Mirror](./docs/adr/ADR-010-agent-interface.md)
 
 > These are authored as a Milestone 0 deliverable (see `10-roadmap.md`) since they lock in decisions that are expensive to reverse later.
 
