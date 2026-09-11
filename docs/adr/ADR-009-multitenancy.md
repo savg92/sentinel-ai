@@ -12,7 +12,8 @@ Sentinel AI today runs a single-admin model (`07-security.md` §2.3): every auth
 
 Milestone 4 needs: multiple users with distinct capabilities, multiple sites (e.g. home + remote property) under one deployment, and view-area scoping so an Operator sees only assigned Site × Camera-Zone × Data-class slices. The constraint is solo-developer ops on local-first infrastructure: one database, one Compose stack, no per-tenant migration or backup sprawl, and everything new explicitly marked M4-proposed until enforced.
 
-Terminology guard for this ADR and all follow-up docs: a user security role is an RBAC role (`Owner` / `Site-Admin` / `Operator` / `Viewer`); a face-identity label is an identity tier/role (`family` / `friend` / `service` / `unknown`, per `05-data-model.md` §3.4). The face-identity tier tunes threat scoring — it is never a login RBAC role.
+Terminology guard for this ADR and all follow-up docs: a user security role is an RBAC role (`Owner` / `Site-Admin` / `Operator` / `Viewer`).
+A face-identity label is an identity tier (`family` / `friend` / `service` / `unknown`, per `05-data-model.md` §3.4): it tunes threat scoring and is never a login role.
 
 ---
 

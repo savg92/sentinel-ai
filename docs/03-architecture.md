@@ -195,4 +195,4 @@ Enforcement-point list (in check order; checks run before event fan-out): REST g
 - Sequencing of Behavior → Face → Rule Engine → Threat Scoring → Notifications follows the AI Pipeline defined in `blueprint.md`; it is implemented as a chain of BullMQ jobs rather than a single monolithic process, preserving independent scalability while keeping event ordering deterministic per event.
 - Redis's role is strictly cache, job queue, WebSocket fan-out, and rate limiting, per `blueprint.md` §"Redis Responsibilities" — it must never be relied upon as a durable event store or system-of-record.
 - All subsystems in §2 map directly to functional requirements in `02-srs.md` (EIS, RES, TAS, FRS, NFS, STORE, API, HOS) for traceability.
-- Tenant-aware enforcement points (§1.4: REST guards → RLS → WS rooms → MQTT ACLs) follow ADR-009; each enforcement-point is checked before event fan-out.
+- Tenant-aware enforcement points (proposed, §1.4: REST guards → RLS → WS rooms → MQTT ACLs) follow ADR-009; each enforcement-point is checked before event fan-out.
