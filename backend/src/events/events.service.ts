@@ -96,6 +96,18 @@ export class EventsService {
     return row ? toEvent(row) : null;
   }
 
+  /** Frigate re-publishes `update`/`end` for the same detection — only the first sighting creates an event. */
+  async findByFrigateId(frigateEventId: string): Promise<SentinelEvent | null> {
+    if (!this.prisma) {
+      for (const e of this.memory.values()) {
+        if (e.eventId === frigateEventId) return e;
+      }
+      return null;
+    }
+    const row = await this.prisma.persistedEvent.findFirst({ where: { frigateEventId } });
+    return row ? toEvent(row) : null;
+  }
+
   /** Pipeline worker: store the computed score + breakdown for auditability. */
   async updateThreat(eventId: string, score: number, breakdown: Record<string, number>): Promise<void> {
     const mem = this.memory.get(eventId);

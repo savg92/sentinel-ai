@@ -11,6 +11,10 @@ export interface Camera {
   rtspUrl: string;
   sourceType: string;
   retentionDays: number;
+  width?: number | null;
+  height?: number | null;
+  fps?: number | null;
+  bitrateKbps?: number | null;
 }
 
 const toCamera = (e: CameraRow): Camera => ({
@@ -20,7 +24,26 @@ const toCamera = (e: CameraRow): Camera => ({
   rtspUrl: e.rtspUrl ?? '',
   sourceType: e.sourceType,
   retentionDays: e.retentionDays,
+  width: e.width,
+  height: e.height,
+  fps: e.fps,
+  bitrateKbps: e.bitrateKbps,
 });
+
+/** FR-STORE-01: storage math, extracted pure for testing. */
+export function effectiveBitrateKbps(cam: { width?: number | null; height?: number | null; fps?: number | null; bitrateKbps?: number | null }): { kbps: number; assumed: boolean } {
+  if (cam.bitrateKbps) return { kbps: cam.bitrateKbps, assumed: false };
+  // H.264 rule of thumb ≈ 0.1 bit per pixel per frame.
+  const w = cam.width ?? 1920;
+  const h = cam.height ?? 1080;
+  const fps = cam.fps ?? 15;
+  return { kbps: Math.round(((w * h * fps * 0.1) / 1000 + Number.EPSILON) * 10) / 10, assumed: true };
+}
+
+export function estimateStorageGb(bitrateKbps: number, retentionDays: number): number {
+  const bytesPerSec = (bitrateKbps * 1000) / 8;
+  return Math.round(((bytesPerSec * 86400 * retentionDays) / 1e9 + Number.EPSILON) * 100) / 100;
+}
 
 @Injectable()
 export class CamerasService {
@@ -46,6 +69,10 @@ export class CamerasService {
             rtspUrl: dto.rtspUrl,
             sourceType: dto.sourceType,
             retentionDays: dto.retentionDays,
+            width: dto.width ?? null,
+            height: dto.height ?? null,
+            fps: dto.fps ?? null,
+            bitrateKbps: dto.bitrateKbps ?? null,
           },
         }),
       );
@@ -126,9 +153,12 @@ export class CamerasService {
     return { cameraId: id, from, to, url: `${process.env.FRIGATE_URL ?? 'http://frigate:5000'}/vod/${id}?from=${from}&to=${to}` };
   }
 
-  storageEstimate(id: string) {
-    // FR-STORE-01 stub: real math (resolution × bitrate × retention) lands M1.
-    return { cameraId: id, retentionDays: 90, estimatedGb: 42, runwayDays: 90 };
+  async storageEstimate(id: string) {
+    const cam = await this.findById(id);
+    const retentionDays = cam?.retentionDays ?? 90;
+    const { kbps, assumed } = effectiveBitrateKbps(cam ?? {});
+    const estimatedGb = estimateStorageGb(kbps, retentionDays);
+    return { cameraId: id, retentionDays, bitrateKbps: kbps, bitrateAssumed: assumed, dailyGb: estimateStorageGb(kbps, 1), estimatedGb };
   }
 
   private async provisionFrigate(cam: Camera, rtspUrl: string): Promise<boolean> {

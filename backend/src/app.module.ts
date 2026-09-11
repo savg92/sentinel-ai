@@ -8,8 +8,12 @@ import { DbModule } from './db/db.module';
 import { EventsModule } from './events/events.module';
 import { HealthModule } from './health/health.module';
 import { IngestModule } from './ingest/ingest.module';
+import { NotificationsModule } from './notifications/notifications.module';
 import { PipelineModule } from './pipeline/pipeline.module';
 import { RealtimeModule } from './realtime/realtime.module';
+import { RetentionModule } from './retention/retention.module';
+import { RulesModule } from './rules/rules.module';
+import { ZonesModule } from './zones/zones.module';
 import { AuditModule } from './audit/audit.module';
 
 @Module({
@@ -23,6 +27,10 @@ import { AuditModule } from './audit/audit.module';
     IngestModule,
     PipelineModule,
     RealtimeModule,
+    RetentionModule,
+    RulesModule,
+    ZonesModule,
+    NotificationsModule,
     AuditModule,
   ],
   providers: [

@@ -52,15 +52,26 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
   async handle(topic: string, raw: string) {
     if (topic === 'frigate/stats') return { ephemeral: true }; // → Health service, never persisted.
     try {
-      const msg = JSON.parse(raw) as { id?: string; camera?: string; label?: string; type?: string };
-      const kind = msg.type ?? msg.label ?? 'unknown';
+      const msg = JSON.parse(raw) as {
+        id?: string; camera?: string; label?: string; type?: string; zones?: string[];
+        after?: { id?: string; camera?: string; label?: string; current_zones?: string[]; entered_zones?: string[] };
+      };
+      // Frigate publishes {before, after, type: new|update|end}; accept the flat test shape too.
+      const after = msg.after ?? {};
+      const label = after.label ?? msg.label ?? '';
+      const kind = label || msg.type || 'unknown';
       if (!DURABLE.has(kind) && kind !== 'person') return { ephemeral: true, kind };
+      const frigateId = after.id ?? msg.id ?? `evt_${Date.now()}`;
+      const frigateCamera = after.camera ?? msg.camera ?? 'unknown';
+      const frigateZones = after.current_zones ?? after.entered_zones ?? msg.zones ?? [];
+      const seen = await this.events.findByFrigateId(frigateId);
+      if (seen) return { durable: true, event: seen, duplicate: true };
       // FR-EIS-03: persist BEFORE any downstream enqueue.
-      const cameraId = await this.cameras.findOrCreatePlaceholder(msg.camera ?? 'unknown');
+      const cameraId = await this.cameras.findOrCreatePlaceholder(frigateCamera);
       const persisted = await this.events.ingest({
-        eventId: msg.id ?? `evt_${Date.now()}`,
+        eventId: frigateId,
         cameraId,
-        objectType: msg.label ?? 'person',
+        objectType: label || 'person',
         threatScore: 0,
         startTime: new Date().toISOString(),
         hasSnapshot: false,
@@ -72,6 +83,8 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
             eventId: persisted.eventId,
             objectType: persisted.objectType,
             hour: new Date(persisted.startTime).getHours(),
+            cameraId: persisted.cameraId,
+            frigateZones,
           });
         } catch (err) {
           this.log.error(`enqueue failed for ${persisted.eventId}: ${(err as Error).message}`);

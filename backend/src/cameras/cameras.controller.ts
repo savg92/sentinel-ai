@@ -8,6 +8,10 @@ class CreateCameraDto {
   @IsString() rtspUrl!: string;
   @IsString() @IsOptional() sourceType?: string;
   @IsInt() @Min(1) @IsOptional() retentionDays?: number;
+  @IsInt() @Min(1) @IsOptional() width?: number;
+  @IsInt() @Min(1) @IsOptional() height?: number;
+  @IsInt() @Min(1) @IsOptional() fps?: number;
+  @IsInt() @Min(1) @IsOptional() bitrateKbps?: number;
 }
 
 @Controller('cameras')
@@ -27,6 +31,10 @@ export class CamerasController {
       frigateId: dto.name.toLowerCase().replace(/\s+/g, '_'),
       sourceType: dto.sourceType ?? 'rtsp',
       retentionDays: dto.retentionDays ?? 90,
+      width: dto.width ?? null,
+      height: dto.height ?? null,
+      fps: dto.fps ?? null,
+      bitrateKbps: dto.bitrateKbps ?? null,
     });
     this.audit.record('camera.create', 'camera', undefined);
     return cam;

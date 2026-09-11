@@ -19,7 +19,12 @@ model Camera {
   rtspUrl       String?  @map("rtsp_url") @db.VarChar(500)
   sourceType    String   @default("rtsp") @map("source_type") @db.VarChar(30)
   retentionDays Int      @default(90) @map("retention_days")
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  // Capture-time characteristics for FR-STORE-01 estimates; null = defaults assumed.
+  width       Int?     @map("width")
+  height      Int?     @map("height")
+  fps         Int?     @map("fps")
+  bitrateKbps Int?     @map("bitrate_kbps")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@map("cameras")
 }
@@ -154,4 +159,16 @@ model FaceProfile {
   updatedAt    DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
 
   @@map("face_profiles")
+}
+
+// M1 outbound channel configs (06-api-spec.md §1.7). Secrets (bot tokens,
+// SMTP passwords) live in config JSONB but are NEVER returned by the API.
+model NotificationChannel {
+  channel   String   @id @db.VarChar(30)
+  enabled   Boolean  @default(false)
+  config    Json     @default("{}")
+  threshold Int      @default(70)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("notification_channels")
 }

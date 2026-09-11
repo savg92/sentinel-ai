@@ -4,7 +4,15 @@ import Redis from 'ioredis';
 import { EventsModule } from '../events/events.module';
 import { EventsService } from '../events/events.service';
 import { RealtimeModule, RealtimeGateway } from '../realtime/realtime.module';
+import { ZonesModule } from '../zones/zones.module';
+import { ZonesService } from '../zones/zones.module';
+import { RulesModule } from '../rules/rules.module';
+import { RulesService } from '../rules/rules.module';
+import { ruleMatches } from '../rules/rule-eval';
+import { NotificationsModule, NOTIFY_QUEUE, NotifyJob } from '../notifications/notifications.module';
+import { NotificationsService } from '../notifications/notifications.module';
 import { readSecret } from '../common/secrets';
+import { publishSentinel } from '../common/mqtt-pub';
 
 export const PIPELINE_QUEUE = 'PIPELINE_QUEUE';
 
@@ -12,6 +20,9 @@ export interface ScoreJob {
   eventId: string;
   objectType: string;
   hour: number;
+  cameraId: string;
+  /** Frigate zone names from the detection payload (mapped to our zones by name). */
+  frigateZones: string[];
 }
 
 function redisConnection(): Redis | null {
@@ -22,9 +33,10 @@ function redisConnection(): Redis | null {
 }
 
 /**
- * M0 event pipeline (chain of BullMQ jobs per 03-architecture.md §4):
- * persist (done by IngestService BEFORE enqueue, FR-EIS-03) → score via
- * ai-service → store breakdown → WS emit. Rule evaluation lands M1.
+ * M1 event pipeline (chain of BullMQ jobs per 03-architecture.md §4):
+ * persist (IngestService, BEFORE enqueue, FR-EIS-03) → behavior stub → score
+ * via ai-service with the zone multiplier → rule evaluation (FR-RES-03) →
+ * notify enqueue → WS emit. Each stage degrades independently.
  */
 @Injectable()
 export class PipelineWorkerService implements OnModuleInit, OnModuleDestroy {
@@ -34,6 +46,10 @@ export class PipelineWorkerService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly events: EventsService,
     private readonly gateway: RealtimeGateway,
+    private readonly zones: ZonesService,
+    private readonly rules: RulesService,
+    private readonly notifications: NotificationsService,
+    @Optional() @Inject(NOTIFY_QUEUE) private readonly notifyQueue: Queue<NotifyJob> | null,
   ) {}
 
   onModuleInit() {
@@ -65,6 +81,14 @@ export class PipelineWorkerService implements OnModuleInit, OnModuleDestroy {
       this.log.warn(`score: event ${data.eventId} not found`);
       return;
     }
+    // Resolve Frigate zone names to our zones (matched by name — operators
+    // name Sentinel zones after their Frigate zones) for the M_zone multiplier.
+    const cameraZones = await this.zones.forCamera(data.cameraId).catch(() => []);
+    const matchedZoneIds = cameraZones.filter((z) => data.frigateZones.includes(z.name)).map((z) => z.id);
+    const zoneMultiplier = matchedZoneIds.length
+      ? Math.max(...cameraZones.filter((z) => matchedZoneIds.includes(z.id)).map((z) => z.threatMultiplier))
+      : 1.0;
+
     const base = process.env.AI_SERVICE_URL ?? 'http://ai-service:8000';
     try {
       const ctl = new AbortController();
@@ -76,7 +100,7 @@ export class PipelineWorkerService implements OnModuleInit, OnModuleDestroy {
           body: JSON.stringify({
             object_type: data.objectType,
             hour: data.hour,
-            zone_multiplier: 1.0,
+            zone_multiplier: zoneMultiplier,
             behavior: 'normal',
             identity_tier: 'unknown',
           }),
@@ -86,6 +110,21 @@ export class PipelineWorkerService implements OnModuleInit, OnModuleDestroy {
         const body = (await res.json()) as { threatScore: number; breakdown: Record<string, number> };
         await this.events.updateThreat(data.eventId, body.threatScore, body.breakdown);
         const updated = (await this.events.get(data.eventId)) ?? evt;
+
+        // FR-RES-03: evaluate enabled rules against the scored event.
+        const rules = await this.rules.enabledRules().catch(() => []);
+        const matched = rules.filter((r) =>
+          ruleMatches(r, { objectType: updated.objectType, cameraId: updated.cameraId, zoneIds: matchedZoneIds, hour: data.hour }, updated.threatScore),
+        );
+        for (const rule of matched) {
+          await this.rules.recordMatch(updated.eventId, rule.id).catch((err: Error) => this.log.error(`rule match persist: ${err.message}`));
+          publishSentinel('sentinel/events/rule_matched', { eventId: updated.eventId, ruleId: rule.id, threatScore: updated.threatScore });
+        }
+        const reasons = [
+          ...matched.map((r) => `Rule matched: ${r.name}`),
+          ...(updated.threatScore > 70 ? [`threat score ${updated.threatScore} above alert threshold`] : []),
+        ];
+
         this.gateway.emitEventNew({
           eventId: updated.eventId,
           cameraId: updated.cameraId,
@@ -94,13 +133,28 @@ export class PipelineWorkerService implements OnModuleInit, OnModuleDestroy {
           startTime: updated.startTime,
           hasSnapshot: updated.hasSnapshot,
         });
-        if (updated.threatScore > 70) {
+        if (matched.length > 0 || updated.threatScore > 70) {
           this.gateway.emitThreatAlert({
             eventId: updated.eventId,
             severity: updated.threatScore >= 85 ? 'CRITICAL' : 'HIGH',
             threatScore: updated.threatScore,
-            reasons: [`threat score ${updated.threatScore} above alert threshold`],
+            reasons,
           });
+        }
+        // Hand off to the notifications queue (or inline when redis is down) —
+        // per-channel thresholds + rate limits apply there (FR-NFS-01/03).
+        const notifyJob: NotifyJob = {
+          eventId: updated.eventId,
+          cameraId: updated.cameraId,
+          objectType: updated.objectType,
+          score: updated.threatScore,
+          reasons,
+        };
+        if (this.notifyQueue) {
+          await this.notifyQueue.add('notify', notifyJob).catch((err: Error) => this.log.error(`notify enqueue: ${err.message}`));
+        } else {
+          // No redis: run delivery inline so alerts still fire (best-effort, never fatal).
+          await this.notifications.notify(notifyJob).catch((err: Error) => this.log.error(`inline notify: ${err.message}`));
         }
       } finally {
         clearTimeout(t);
@@ -113,7 +167,7 @@ export class PipelineWorkerService implements OnModuleInit, OnModuleDestroy {
 }
 
 @Module({
-  imports: [EventsModule, RealtimeModule],
+  imports: [EventsModule, RealtimeModule, ZonesModule, RulesModule, NotificationsModule],
   providers: [
     {
       provide: PIPELINE_QUEUE,

@@ -1,0 +1,55 @@
+import { Inject, Injectable, Logger, Module, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
+import { Queue, Worker } from 'bullmq';
+import Redis from 'ioredis';
+import { CamerasModule } from '../cameras/cameras.module';
+import { CamerasService } from '../cameras/cameras.service';
+import { PRISMA } from '../db/db.module';
+import type { Prisma } from '../db/db.module';
+import { DbModule } from '../db/db.module';
+import { readSecret } from '../common/secrets';
+
+/** FR-STORE-03: daily pruning of event history past each camera's retention window. */
+@Injectable()
+export class RetentionService implements OnModuleInit, OnModuleDestroy {
+  private readonly log = new Logger(RetentionService.name);
+  private worker?: Worker;
+
+  constructor(
+    @Optional() @Inject(PRISMA) private readonly prisma: Prisma,
+    private readonly cameras: CamerasService,
+  ) {}
+
+  onModuleInit() {
+    if (process.env.SKIP_REDIS === '1') return;
+    const url = readSecret('REDIS_URL', '');
+    if (!url) return;
+    const connection = new Redis(url, { maxRetriesPerRequest: null });
+    const queue = new Queue('retention', { connection });
+    void queue.add('prune', {}, { repeat: { pattern: '0 3 * * *' }, jobId: 'daily-prune' }).catch((err: Error) => this.log.error(`repeatable prune: ${err.message}`));
+    this.worker = new Worker('retention', () => this.prune(), { connection: connection.duplicate(), concurrency: 1 });
+    this.worker.on('failed', (job, err) => this.log.error(`prune ${job?.id} failed: ${err.message}`));
+  }
+
+  async onModuleDestroy() {
+    await this.worker?.close();
+  }
+
+  async prune(): Promise<{ cameras: number; deleted: number }> {
+    if (!this.prisma) {
+      this.log.warn('prune skipped — no postgres (degraded mode)');
+      return { cameras: 0, deleted: 0 };
+    }
+    let deleted = 0;
+    const cameras = await this.cameras.list();
+    for (const cam of cameras) {
+      const cutoff = new Date(Date.now() - cam.retentionDays * 86400_000);
+      const res = await this.prisma.persistedEvent.deleteMany({ where: { cameraId: cam.id, startTime: { lt: cutoff } } });
+      deleted += res.count;
+    }
+    this.log.log(`prune complete: ${deleted} event(s) past retention across ${cameras.length} camera(s)`);
+    return { cameras: cameras.length, deleted };
+  }
+}
+
+@Module({ imports: [DbModule, CamerasModule], providers: [RetentionService], exports: [RetentionService] })
+export class RetentionModule {}
