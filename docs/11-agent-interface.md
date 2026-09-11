@@ -100,3 +100,19 @@ Management commands mirror `06-api-spec.md` §§1.2–1.4, §1.6 (profiles), and
   - `sentinel faces profiles --site <site-id>` — list registered face profiles (mirrors `GET /faces/profiles`).
   - `sentinel faces enroll --name <name> --tier <family|friend|service> --image <path> --site <site-id>` — create a profile and upload a sample image for a `pgvector` enrollment embedding (mirrors `POST /faces/profiles` + `POST /faces/profiles/:id/enroll`). The `--tier` flag takes the face-identity tier, never an RBAC role.
   - `sentinel faces remove-profile <id> --site <site-id> --confirm` — remove a profile and its enrolled embeddings (mirrors `DELETE /faces/profiles/:id`).
+
+## 4. Ops commands (proposed)
+
+Ops commands mirror the system endpoints in `06-api-spec.md` §1.1, the storage estimate in §1.2, and the analytics summary in §1.5. All commands take `--site`; audit reads are per-tenant scoped. On 429 the command prints a retry hint and exits 4 (per §1 conventions and `07-security.md` §4). `Viewer`/`Operator` reads follow `07-security.md` §2.5 (assigned cameras/sites, no snapshot export for `Viewer`).
+
+- `sentinel health --site <site-id>` — aggregated health: CPU, RAM, disk, per-camera online/offline, AI subsystem status (mirrors `GET /system/health`):
+
+  ```console
+  $ sentinel health --site home
+  {"cpu_pct":22,"ram_pct":41,"disk_pct":63,"cameras":{"online":3,"offline":0},"ai":{"behavior":"ok","face":"ok"}}
+  ```
+
+- `sentinel hardware-profile --site <site-id>` — detected hardware profile (Development/Budget/Recommended/Performance) and resulting enabled feature flags (mirrors `GET /system/hardware-profile`, FR-HOS-03).
+- `sentinel storage-estimate --camera <id> --site <site-id>` — estimated storage usage/runway from resolution, bitrate, and `retention_days` (mirrors `GET /cameras/:id/storage-estimate`, FR-STORE-01).
+- `sentinel audit-log [--user/--action/--from/--to] --site <site-id>` — paginated per-tenant audit trail (mirrors `GET /audit-log`, NFR-SEC-05); cross-site reads require `Owner`, others are scoped to assigned sites.
+- `sentinel analytics summary [--camera/--from/--to] --site <site-id>` — aggregate stats: event volume trends, zone activity (mirrors `GET /analytics/summary`).
