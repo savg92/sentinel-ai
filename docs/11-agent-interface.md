@@ -65,3 +65,38 @@ Events commands mirror `06-api-spec.md` §1.5 (`GET /events`, `GET /events/:id`,
   $ sentinel faces unassigned --site home
   {"unassigned":[{"id":"fr_112","snapshot":"snap_112.jpg","similarity":0.81},{"id":"fr_113","snapshot":"snap_113.jpg","similarity":0.66}]}
   ```
+
+## 3. Management commands (proposed)
+
+Management commands mirror `06-api-spec.md` §§1.2–1.4, §1.6 (profiles), and §1.7 (channels). Every command takes `--site`; cross-site access returns `403 site_forbidden`. RBAC allow/403 follows `06-api-spec.md` §1.8: `Owner` and `Site-Admin` allow in scope; `Operator`/`Viewer` get 403 on writes (reads per §1.8). Every delete/remove/disable requires `--confirm` (without it, print the planned action and exit 2).
+
+- `cameras` (mirrors §1.2):
+  - `sentinel cameras list --site <site-id>` — list registered video sources (mirrors `GET /cameras`).
+  - `sentinel cameras create --name <name> --rtsp <url> --site <site-id>` — register a camera, provisioned in Frigate without manual config edits (mirrors `POST /cameras`).
+  - `sentinel cameras update <id> [--name/--retention-days] --site <site-id>` (mirrors `PUT /cameras/:id`).
+  - `sentinel cameras remove <id> --site <site-id> --confirm` — remove a camera; existing Frigate recordings are kept (mirrors `DELETE /cameras/:id`).
+
+  ```console
+  $ sentinel cameras create --name porch --rtsp rtsp://cam1/stream --site home
+  {"id":"cam_porch","name":"porch","site":"home"}
+  ```
+
+- `zones` (mirrors §1.3):
+  - `sentinel zones list --camera <id> --site <site-id>` (mirrors `GET /cameras/:id/zones`).
+  - `sentinel zones create --camera <id> --name <name> --polygon <coords> --site <site-id>` (mirrors `POST /cameras/:id/zones`).
+  - `sentinel zones update <id> --site <site-id>` (mirrors `PUT /zones/:id`).
+  - `sentinel zones remove <id> --site <site-id> --confirm` — cascades to dependent rules (mirrors `DELETE /zones/:id`).
+- `rules` (mirrors §1.4):
+  - `sentinel rules list [--camera/--zone/--enabled] --site <site-id>` (mirrors `GET /rules`).
+  - `sentinel rules create --object-type <type> [--camera/--zone] [--start/--end] [--min-threat] --site <site-id>` (mirrors `POST /rules`).
+  - `sentinel rules update <id> --site <site-id>` (mirrors `PUT /rules/:id`).
+  - `sentinel rules disable <id> --site <site-id> --confirm` / `sentinel rules enable <id> --site <site-id>` (mirror `PATCH /rules/:id/enable`).
+  - `sentinel rules remove <id> --site <site-id> --confirm` (mirrors `DELETE /rules/:id`).
+- `channels` (mirrors §1.7):
+  - `sentinel channels list --site <site-id>` — channels and their enabled/rate-limit state (mirrors `GET /notifications/channels`).
+  - `sentinel channels configure <channel> [--enable/--threshold] --site <site-id>` — configure or disable a channel (mirrors `PUT /notifications/channels/:channel`); disabling requires `--confirm`.
+  - `sentinel channels test <channel> --site <site-id>` — send a test notification (mirrors `POST /notifications/channels/:channel/test`).
+- `faces` profiles/enroll (mirrors §1.6):
+  - `sentinel faces profiles --site <site-id>` — list registered face profiles (mirrors `GET /faces/profiles`).
+  - `sentinel faces enroll --name <name> --tier <family|friend|service> --image <path> --site <site-id>` — create a profile and upload a sample image for a `pgvector` enrollment embedding (mirrors `POST /faces/profiles` + `POST /faces/profiles/:id/enroll`). The `--tier` flag takes the face-identity tier, never an RBAC role.
+  - `sentinel faces remove-profile <id> --site <site-id> --confirm` — remove a profile and its enrolled embeddings (mirrors `DELETE /faces/profiles/:id`).
