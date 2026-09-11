@@ -72,6 +72,13 @@ This Software Requirements Specification (SRS) details the functional, non-funct
 - **FR-HOS-03**: Must detect the active hardware profile (Development/Budget/Recommended/Performance) at startup and expose the resulting enabled/disabled feature set to the rest of the system and to the dashboard.
 - **FR-HOS-04**: Should optionally expose metrics in a Prometheus-compatible format when the optional monitoring stack is enabled.
 
+### 3.9 Multitenancy & RBAC (Milestone 4 — proposed)
+
+- **FR-MT-01**: Must support site and membership management (create sites; invite/remove users per site with an RBAC role) (proposed; see ADR-009).
+- **FR-MT-02**: Must enforce RBAC on every endpoint per the Owner/Site-Admin/Operator/Viewer capability matrix (proposed; see ADR-009).
+- **FR-MT-03**: Must scope queries, streams, WebSocket rooms, and MQTT delivery by site/camera-zone view area, returning `403 site_forbidden` on cross-scope access (proposed; see ADR-009).
+- **FR-MT-04**: Must record per-tenant audit entries carrying `audit_log.site_id` with the 1-year minimum retention retained (proposed; see ADR-009).
+
 ---
 
 ## 4. Non-Functional Requirements (NFR)
@@ -90,7 +97,7 @@ This Software Requirements Specification (SRS) details the functional, non-funct
 ### 4.3 Security & Privacy
 - **NFR-SEC-01**: Web dashboard passwords must be hashed using Argon2id with strict memory and time cost parameters.
 - **NFR-SEC-02**: Session authentication must use JWT tokens with short expiry (15 minutes) and HTTP-only refresh tokens. Multi-factor authentication is out of scope until Milestone 4.
-- **NFR-SEC-03**: Role-based access control (RBAC) is out of scope until Milestone 4; until then, the system operates in a single-admin-user model.
+- **NFR-SEC-03**: Role-based access control (RBAC) is out of scope until Milestone 4; until then, the system operates in a single-admin-user model. (unchanged for current milestones; M4 target in §3.9)
 - **NFR-SEC-04**: Secrets (API keys, credentials) must be sourced from environment variables or Docker Secrets, never hardcoded or committed to source control.
 - **NFR-SEC-05**: Security-relevant actions (login, config changes, face enrollment, rule changes) must be written to an audit log from the first release.
 - **NFR-SEC-06**: Video, snapshots, and face embeddings must never be transmitted outside the local network except through an explicitly user-enabled, opt-in integration.
@@ -108,3 +115,4 @@ This Software Requirements Specification (SRS) details the functional, non-funct
 - **IR-03 (WebSocket)**: Backend exposes a WebSocket interface for live dashboard updates, fanned out via Redis pub/sub.
 - **IR-04 (IFaceProvider)**: Internal REST/gRPC interface between the backend and any face recognition provider implementation (Frigate-native, InsightFace, future providers), per FR-FRS-01.
 - **IR-05 (Notification Channels)**: Outbound integrations to Telegram Bot API, SMTP, and push notification services; each implemented as an independently-failing plugin behind a common notification interface.
+- **IR-06 (Tenant Context, Milestone 4 — proposed)**: Site-scoped requests carry the proposed `X-Site-ID` header validated against `memberships` (see ADR-009; FR-MT-02/FR-MT-03).
