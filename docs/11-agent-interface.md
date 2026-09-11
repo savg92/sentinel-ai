@@ -141,11 +141,9 @@ The MCP server runs over stdio only (spawned as a subprocess by the agent host â
 | `sentinel_audit_query` | `audit-log` | `site_id`, `user`, `action`, `from`, `to` | per-tenant scoped; cross-site reads require `Owner` |
 | `sentinel_analytics_summary` | `analytics summary` | `site_id`, `camera`, `from`, `to` | volume trends, zone activity |
 
-Example tool call (JSON-RPC over stdio, abbreviated):
+Example tool call (JSON-RPC message over stdio, abbreviated):
 
-```json
-{"tool": "sentinel_events_search", "input": {"site_id": "home", "min_threat": 70}}
-```
+    {"tool": "sentinel_events_search", "input": {"site_id": "home", "min_threat": 70}}
 
 ## 6. Contract mapping and auth (proposed)
 
