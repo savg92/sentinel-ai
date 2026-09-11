@@ -116,3 +116,49 @@ Ops commands mirror the system endpoints in `06-api-spec.md` §1.1, the storage 
 - `sentinel storage-estimate --camera <id> --site <site-id>` — estimated storage usage/runway from resolution, bitrate, and `retention_days` (mirrors `GET /cameras/:id/storage-estimate`, FR-STORE-01).
 - `sentinel audit-log [--user/--action/--from/--to] --site <site-id>` — paginated per-tenant audit trail (mirrors `GET /audit-log`, NFR-SEC-05); cross-site reads require `Owner`, others are scoped to assigned sites.
 - `sentinel analytics summary [--camera/--from/--to] --site <site-id>` — aggregate stats: event volume trends, zone activity (mirrors `GET /analytics/summary`).
+
+## 5. MCP tool surface (proposed, stdio)
+
+The MCP server exposes one tool per operation group, mirroring §§2–4 command for command. Transport is stdio only: the model host spawns the server as a subprocess on the same machine (no ports, no TLS, no extra auth layer — consistent with the local-first posture). HTTP/SSE transport is explicitly deferred per ADR-010 §2 option D.
+
+Tool naming is exact snake_case `sentinel_<group>_<op>` (lowercase, underscores only):
+
+- Events: `sentinel_events_search` (§2 `events list`), `sentinel_events_get` (§2 `events get`), `sentinel_events_bookmark` (§2 `events bookmark`).
+- Faces: `sentinel_faces_unassigned`, `sentinel_faces_assign`, `sentinel_faces_reject`, `sentinel_faces_history` (§2 face-review commands), plus `sentinel_faces_profiles`, `sentinel_faces_enroll`, `sentinel_faces_remove_profile` (§3 faces profiles/enroll).
+- Cameras: `sentinel_cameras_list/create/update/remove` (§3 `cameras`).
+- Zones: `sentinel_zones_list/create/update/remove` (§3 `zones`).
+- Rules: `sentinel_rules_list/create/update/enable/disable/remove` (§3 `rules`).
+- Channels: `sentinel_channels_list/configure/test` (§3 `channels`).
+- Ops: `sentinel_system_health`, `sentinel_system_hardware_profile`, `sentinel_system_storage_estimate`, `sentinel_audit_query`, `sentinel_analytics_summary` (§4).
+
+Every tool takes a required `site_id` string parameter (maps `X-Site-ID` / the `site:{id}` claim; cross-scope calls return `site_forbidden` structs mirroring the CLI exit-3 semantics). Every write tool takes a required `confirm: true` boolean (mirrors `--confirm`; without it the tool returns the planned action without executing). Read tools enforce the same RBAC allow/403 as §1.8: `Operator`/`Viewer` calls outside their view area return `site_forbidden`.
+
+## 5. MCP tool surface (proposed, stdio)
+
+The MCP server runs over stdio only (spawned as a subprocess by the agent host — no ports, no TLS; HTTP transport explicitly deferred per ADR-010). One tool per operation group, named exactly `sentinel_<group>_<op>` (all-lowercase snake_case). Every tool takes a required `site_id` string (maps `X-Site-ID` / the `site:{id}` claim, following the WebSocket `site:{id}` rooms in `06-api-spec.md` §2 and the MQTT site-claim ACLs in §3); cross-scope calls return `site_forbidden` error structs. Write tools take a required `confirm: true` boolean (mirroring the CLI `--confirm` rule in §1).
+
+| Tool | Mirrors (§§2–4 CLI) | Input (all require `site_id`) | Notes |
+|---|---|---|---|
+| `sentinel_events_search` | `events list` | `site_id`, `camera`, `zone`, `min_threat`, `from`, `to`, `face` | paginated, same filter semantics as `GET /events` |
+| `sentinel_events_get` | `events get` | `site_id`, `id` | includes `threat_score_breakdown` |
+| `sentinel_events_bookmark` | `events bookmark` | `site_id`, `id`, `confirm: true` | prevents retention pruning |
+| `sentinel_faces_unassigned` | `faces unassigned` | `site_id` | review queue |
+| `sentinel_faces_assign` | `faces assign` | `site_id`, `recognition_id`, `profile_id`, `confirm: true` | RBAC-gated per §1.8 |
+| `sentinel_faces_reject` | `faces reject` | `site_id`, `recognition_id`, `confirm: true` | RBAC-gated per §1.8 |
+| `sentinel_faces_history` | `faces history` | `site_id`, `profile_id` | first/last seen, visit count |
+| `sentinel_faces_enroll` | `faces enroll` | `site_id`, `name`, `tier`, `image`, `confirm: true` | `tier` is the face-identity tier, never an RBAC role |
+| `sentinel_cameras_list/create/update/remove` | `cameras …` | `site_id` + per-op fields; `confirm: true` on `remove` | `remove` keeps Frigate recordings |
+| `sentinel_zones_list/create/update/remove` | `zones …` | `site_id` + per-op fields; `confirm: true` on `remove` | `remove` cascades to rules |
+| `sentinel_rules_list/create/update/enable/disable/remove` | `rules …` | `site_id` + per-op fields; `confirm: true` on `disable`/`remove` | |
+| `sentinel_channels_list/configure/test` | `channels …` | `site_id` + per-op fields; `confirm: true` on disable | |
+| `sentinel_system_health` | `health` | `site_id` | CPU/RAM/disk, cameras, AI status |
+| `sentinel_system_hardware_profile` | `hardware-profile` | `site_id` | profile + feature flags (FR-HOS-03) |
+| `sentinel_system_storage_estimate` | `storage-estimate` | `site_id`, `camera` | runway from bitrate + `retention_days` (FR-STORE-01) |
+| `sentinel_audit_query` | `audit-log` | `site_id`, `user`, `action`, `from`, `to` | per-tenant scoped; cross-site reads require `Owner` |
+| `sentinel_analytics_summary` | `analytics summary` | `site_id`, `camera`, `from`, `to` | volume trends, zone activity |
+
+Example tool call (JSON-RPC over stdio, abbreviated):
+
+```json
+{"tool": "sentinel_events_search", "input": {"site_id": "home", "min_threat": 70}}
+```
