@@ -1,0 +1,12 @@
+# Development profile — laptop/desktop, 1 camera, Mock face provider, no TPU.
+services:
+  frigate:
+    devices: []
+  ai-service:
+    environment:
+      HARDWARE_PROFILE: development
+      FACE_PROVIDER: mock
+  backend:
+    environment:
+      HARDWARE_PROFILE: development
+      FACE_PROVIDER: mock

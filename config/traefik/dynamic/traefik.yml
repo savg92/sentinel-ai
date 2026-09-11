@@ -1,0 +1,15 @@
+tls:
+  stores:
+    default:
+      defaultCertificate:
+        certFile: /certs/sentinel.local.crt
+        keyFile: /certs/sentinel.local.key
+
+http:
+  middlewares:
+    sentinel-headers:
+      headers:
+        customRequestHeaders:
+          X-Content-Type-Options: nosniff
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true

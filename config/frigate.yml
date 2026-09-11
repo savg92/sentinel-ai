@@ -1,0 +1,14 @@
+# Minimal Frigate stub — the backend provisions real cameras via the
+# Frigate HTTP API (FR-API-03); this file only needs to boot Frigate.
+# Full detection config is managed by the backend, never hand-edited.
+mqtt:
+  enabled: true
+  host: mosquitto
+  port: 1883
+  user: sentinel
+  password: "{FRIGATE_MQTT_PASSWORD}"
+
+go2rtc:
+  streams: {}
+
+cameras: {}

@@ -1,0 +1,13 @@
+# Performance profile — i5/i7 + Coral TPU and/or NVIDIA GPU.
+services:
+  frigate:
+    devices:
+      - /dev/bus/usb:/dev/bus/usb
+  ai-service:
+    environment:
+      HARDWARE_PROFILE: performance
+      FACE_PROVIDER: insightface
+    runtime: nvidia
+  backend:
+    environment:
+      HARDWARE_PROFILE: performance

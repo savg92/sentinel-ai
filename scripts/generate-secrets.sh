@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Generate all required secrets per docs/08-deployment.md §3.
+# The stack will not start without these. Idempotent: never overwrites existing files.
+set -euo pipefail
+mkdir -p secrets
+
+gen() { # $1 = file, $2... = command to fill it
+  if [ -f "$1" ]; then echo "keep $1"; else "$@" > "$1"; echo "wrote $1"; fi
+}
+
+gen secrets/db_password.txt openssl rand -base64 32
+gen secrets/redis_password.txt openssl rand -base64 32
+if [ ! -f secrets/database_url.txt ]; then
+  echo "postgres://sentinel:$(cat secrets/db_password.txt)@postgres:5432/sentinel_ai" > secrets/database_url.txt
+  echo "wrote secrets/database_url.txt"
+fi
+if [ ! -f secrets/redis_url.txt ]; then
+  echo "redis://:$(cat secrets/redis_password.txt)@redis:6379" > secrets/redis_url.txt
+  echo "wrote secrets/redis_url.txt"
+fi
+if [ ! -f secrets/mqtt_url.txt ]; then
+  echo "mqtt://sentinel:$(openssl rand -base64 24)@mosquitto:1883" > secrets/mqtt_url.txt
+  echo "wrote secrets/mqtt_url.txt"
+fi
+if [ ! -f secrets/jwt_private_key.pem ]; then
+  openssl genrsa -out secrets/jwt_private_key.pem 2048
+  openssl rsa -in secrets/jwt_private_key.pem -pubout -out secrets/jwt_public_key.pem
+  echo "wrote jwt keypair"
+fi
+touch secrets/telegram_bot_token.txt secrets/smtp_credentials.txt secrets/grafana_admin_password.txt
+if [ ! -s secrets/grafana_admin_password.txt ]; then openssl rand -base64 24 > secrets/grafana_admin_password.txt; fi
+chmod 600 secrets/*
+echo "done — configure optional Telegram/SMTP tokens during onboarding (FR-NFS-04: notifications never gate core functionality)."

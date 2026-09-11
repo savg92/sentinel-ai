@@ -1,0 +1,17 @@
+# Budget profile — Raspberry Pi 5, 1-2 cameras, no TPU, reduced AI.
+services:
+  frigate:
+    devices: []
+    shm_size: "512mb"
+  ai-service:
+    environment:
+      HARDWARE_PROFILE: budget
+      FACE_PROVIDER: disabled
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 1G
+  backend:
+    environment:
+      HARDWARE_PROFILE: budget
