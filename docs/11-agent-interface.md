@@ -119,22 +119,6 @@ Ops commands mirror the system endpoints in `06-api-spec.md` §1.1, the storage 
 
 ## 5. MCP tool surface (proposed, stdio)
 
-The MCP server exposes one tool per operation group, mirroring §§2–4 command for command. Transport is stdio only: the model host spawns the server as a subprocess on the same machine (no ports, no TLS, no extra auth layer — consistent with the local-first posture). HTTP/SSE transport is explicitly deferred per ADR-010 §2 option D.
-
-Tool naming is exact snake_case `sentinel_<group>_<op>` (lowercase, underscores only):
-
-- Events: `sentinel_events_search` (§2 `events list`), `sentinel_events_get` (§2 `events get`), `sentinel_events_bookmark` (§2 `events bookmark`).
-- Faces: `sentinel_faces_unassigned`, `sentinel_faces_assign`, `sentinel_faces_reject`, `sentinel_faces_history` (§2 face-review commands), plus `sentinel_faces_profiles`, `sentinel_faces_enroll`, `sentinel_faces_remove_profile` (§3 faces profiles/enroll).
-- Cameras: `sentinel_cameras_list/create/update/remove` (§3 `cameras`).
-- Zones: `sentinel_zones_list/create/update/remove` (§3 `zones`).
-- Rules: `sentinel_rules_list/create/update/enable/disable/remove` (§3 `rules`).
-- Channels: `sentinel_channels_list/configure/test` (§3 `channels`).
-- Ops: `sentinel_system_health`, `sentinel_system_hardware_profile`, `sentinel_system_storage_estimate`, `sentinel_audit_query`, `sentinel_analytics_summary` (§4).
-
-Every tool takes a required `site_id` string parameter (maps `X-Site-ID` / the `site:{id}` claim; cross-scope calls return `site_forbidden` structs mirroring the CLI exit-3 semantics). Every write tool takes a required `confirm: true` boolean (mirrors `--confirm`; without it the tool returns the planned action without executing). Read tools enforce the same RBAC allow/403 as §1.8: `Operator`/`Viewer` calls outside their view area return `site_forbidden`.
-
-## 5. MCP tool surface (proposed, stdio)
-
 The MCP server runs over stdio only (spawned as a subprocess by the agent host — no ports, no TLS; HTTP transport explicitly deferred per ADR-010). One tool per operation group, named exactly `sentinel_<group>_<op>` (all-lowercase snake_case). Every tool takes a required `site_id` string (maps `X-Site-ID` / the `site:{id}` claim, following the WebSocket `site:{id}` rooms in `06-api-spec.md` §2 and the MQTT site-claim ACLs in §3); cross-scope calls return `site_forbidden` error structs. Write tools take a required `confirm: true` boolean (mirroring the CLI `--confirm` rule in §1).
 
 | Tool | Mirrors (§§2–4 CLI) | Input (all require `site_id`) | Notes |
@@ -162,3 +146,35 @@ Example tool call (JSON-RPC over stdio, abbreviated):
 ```json
 {"tool": "sentinel_events_search", "input": {"site_id": "home", "min_threat": 70}}
 ```
+
+## 6. Contract mapping and auth (proposed)
+
+Every command (§§2–4) and tool (§5) maps to exactly one `06-api-spec.md` endpoint group. Cross-cutting requirements: FR-MT-02 (RBAC enforced per `06-api-spec.md` §1.8) governs all management writes; FR-MT-03 (site scoping, `403 site_forbidden`) governs every site-scoped call; FR-MT-04 (per-tenant audit, `audit_log.site_id`, 1-year retention) governs `audit-log`. User stories: US-MT-01 (site-admin manages cameras/zones/rules/channels) covers management writes; US-MT-02 (operator scoped view) covers scoped reads; US-MT-03 (viewer read-only, no export) covers read-only access; US-MT-04 (per-site audit trail) covers `audit-log`.
+
+| CLI command | MCP tool | `06-api-spec.md` endpoint | FR / US |
+|---|---|---|---|
+| `events list` | `sentinel_events_search` | `GET /events` (§1.5) | FR-MT-03 / US-MT-02, US-MT-03 |
+| `events get` | `sentinel_events_get` | `GET /events/:id` (§1.5) | FR-MT-03 / US-MT-02, US-MT-03 |
+| `events bookmark` | `sentinel_events_bookmark` | `POST /events/:id/bookmark` (§1.5) | FR-MT-03 / US-MT-02 |
+| `faces unassigned` | `sentinel_faces_unassigned` | `GET /faces/unassigned` (§1.6) | FR-MT-03 / US-MT-02 |
+| `faces assign` | `sentinel_faces_assign` | `POST /faces/recognitions/:id/assign` (§1.6) | FR-MT-02, FR-MT-03 / US-MT-01 |
+| `faces reject` | `sentinel_faces_reject` | `POST /faces/recognitions/:id/reject` (§1.6) | FR-MT-02, FR-MT-03 / US-MT-01 |
+| `faces history` | `sentinel_faces_history` | `GET /faces/profiles/:id/history` (§1.6) | FR-MT-03 / US-MT-02, US-MT-03 |
+| `faces profiles` | — (CLI-only; enumerate then call `sentinel_faces_history` per profile) | `GET /faces/profiles` (§1.6) | FR-MT-03 / US-MT-02, US-MT-03 |
+| `faces enroll` | `sentinel_faces_enroll` | `POST /faces/profiles` + `POST /faces/profiles/:id/enroll` (§1.6) | FR-MT-02, FR-MT-03 / US-MT-01 |
+| `faces remove-profile` | — (CLI-only by design: irreversible, requires interactive `--confirm`) | `DELETE /faces/profiles/:id` (§1.6) | FR-MT-02 / US-MT-01 |
+| `cameras list/create/update/remove` | `sentinel_cameras_list/create/update/remove` | `GET`/`POST /cameras`, `PUT`/`DELETE /cameras/:id` (§1.2) | FR-MT-02 (writes), FR-MT-03 / US-MT-01 (writes), US-MT-02, US-MT-03 (reads) |
+| `zones list/create/update/remove` | `sentinel_zones_list/create/update/remove` | `GET`/`POST /cameras/:id/zones`, `PUT`/`DELETE /zones/:id` (§1.3) | FR-MT-02 (writes), FR-MT-03 / US-MT-01 (writes), US-MT-02 (reads) |
+| `rules list/create/update/enable/disable/remove` | `sentinel_rules_list/create/update/enable/disable/remove` | `GET`/`POST /rules`, `PUT /rules/:id`, `PATCH /rules/:id/enable`, `DELETE /rules/:id` (§1.4) | FR-MT-02 (writes), FR-MT-03 / US-MT-01 (writes), US-MT-02 (reads) |
+| `channels list/configure/test` | `sentinel_channels_list/configure/test` | `GET /notifications/channels`, `PUT /notifications/channels/:channel`, `POST /notifications/channels/:channel/test` (§1.7) | FR-MT-02 (writes), FR-MT-03 / US-MT-01 (writes), US-MT-02, US-MT-03 (reads) |
+| `health` | `sentinel_system_health` | `GET /system/health` (§1.1) | FR-MT-03 / US-MT-02, US-MT-03 |
+| `hardware-profile` | `sentinel_system_hardware_profile` | `GET /system/hardware-profile` (§1.1) | FR-MT-03 / US-MT-02, US-MT-03 |
+| `storage-estimate` | `sentinel_system_storage_estimate` | `GET /cameras/:id/storage-estimate` (§1.2) | FR-MT-03 / US-MT-02 |
+| `audit-log` | `sentinel_audit_query` | `GET /audit-log` (§1.1) | FR-MT-04 / US-MT-04 |
+| `analytics summary` | `sentinel_analytics_summary` | `GET /analytics/summary` (§1.5) | FR-MT-03 / US-MT-02, US-MT-03 |
+
+Grouped rows expand to the full per-verb commands and tools: cameras list, cameras create, cameras update, cameras remove (`sentinel_cameras_list`, `sentinel_cameras_create`, `sentinel_cameras_update`, `sentinel_cameras_remove`); zones list, zones create, zones update, zones remove (`sentinel_zones_list`, `sentinel_zones_create`, `sentinel_zones_update`, `sentinel_zones_remove`); rules list, rules create, rules update, rules enable, rules disable, rules remove (`sentinel_rules_list`, `sentinel_rules_create`, `sentinel_rules_update`, `sentinel_rules_enable`, `sentinel_rules_disable`, `sentinel_rules_remove`); channels list, channels configure, channels test (`sentinel_channels_list`, `sentinel_channels_configure`, `sentinel_channels_test`).
+
+### Auth model (non-interactive)
+
+CLI and MCP authenticate non-interactively with the `SENTINEL_TOKEN` env var (overridable per-invocation via `--token`, per-tool via the host's secret store), holding a JWT access token per `07-security.md` §2.2 (15-minute RS256 expiry; the agent re-reads the env var per invocation, so rotation is picked up without restarts). The `HttpOnly` refresh-cookie flow from `07-security.md` §2.2 is browser-only and excluded for CLI/MCP: there is no browser to store a `SameSite=Strict` cookie, no `/auth/refresh` redirect dance for a subprocess, and persisting a long-lived refresh token on operator disk would widen the exfiltration surface the cookie was designed to narrow — short-lived tokens minted for automation are the stated mechanism instead. Error semantics mirror `06-api-spec.md` §1.0: unknown ids return 404 (exit 1), cross-site or denied-role calls return `403 site_forbidden` (exit 3), and rate-limited calls return 429 with a retry hint (exit 4).
