@@ -36,7 +36,9 @@ A face-identity label is an identity tier (`family` / `friend` / `service` / `un
 
 - **Binary**: `sentinel`. Global flags `--site <site-id>` (maps `X-Site-ID` / the `site:{id}` claim), `--format <json|table>` default `json`, `--token` overriding the `SENTINEL_TOKEN` env var that holds a JWT access token per `07-security.md` §2.2.
 - **MCP transport**: stdio only. Every tool takes a required `site_id`, returns `site_forbidden` structs on cross-scope calls, and every write tool takes a required `confirm: true`. HTTP transport is explicitly deferred per §2 option D.
-- **Management commands enforce RBAC**: cameras/zones/rules/channels/faces management commands enforce the `07-security.md` §2.4 RBAC roles — `Owner` has full cross-site control, `Site-Admin` full control within assigned sites, `Operator` monitor-plus-acknowledge, `Viewer` read-only. An RBAC role governs login capabilities and is never a face-identity tier.
+- **Management commands enforce RBAC**: management commands for cameras, zones, rules, channels, and face profiles enforce the `07-security.md` §2.4 RBAC roles.
+Scope per role: `Owner` has full cross-site control; `Site-Admin` has full control within assigned sites; `Operator` has monitor-plus-acknowledge; `Viewer` is read-only.
+An RBAC role governs login capabilities and is never a face-identity tier.
 - **Destructive operations require confirmation**: CLI destructive commands require `--confirm` (without it, print the planned action and exit 2); MCP write tools require `confirm: true`.
 - Full command/tool specification lives in `11-agent-interface.md` §§1–6; this ADR records only the decision and its rationale.
 
