@@ -79,13 +79,21 @@ Each story is tagged with the roadmap milestone (see `10-roadmap.md` / charter �
 - **US-08**: As a user, I want low-latency live streams (< 500ms latency) using WebRTC via go2rtc embedded in the frontend dashboard, with automatic MJPEG fallback. *(M0)*
 - **US-09**: As a user, I want an event timeline dashboard filtered by date, camera, threat score, face identity, and zone. *(M1, face identity filter depends on M3)*
 
+### 5.6 Multi-user & multitenant (Milestone 4)
+
+Proposed, not yet enforced (see ADR-009; RBAC roles per `07-security.md` §2.4).
+- **US-MT-01**: As a site owner, I want to invite a site-admin for my site so they can manage its cameras, zones, rules, and channels without touching other sites. *(M4)*
+- **US-MT-02**: As an operator, I want to view and acknowledge only my assigned site/cameras so I am never exposed to locations outside my remit. *(M4)*
+- **US-MT-03**: As a viewer, I want read-only access to my assigned cameras with no snapshot export so I can check in without risk of data exfiltration. *(M4)*
+- **US-MT-04**: As a site-admin, I want a per-site audit trail so accountability stays scoped to my site. *(M4)*
+
 ---
 
 ## 6. Out of Scope for Current Roadmap (Milestone 4+)
 
 The following are acknowledged product needs but are explicitly deferred to Milestone 4 ("Platform") and should not be assumed available in earlier releases:
-- Multi-site management (monitoring more than one physical location from one instance).
-- Role-based access control (RBAC) and multi-user permissions.
+- Multi-site management (monitoring more than one physical location from one instance) — M4 scope: see §5.6 + ADR-009 (deferred until Milestone 4).
+- Role-based access control (RBAC) and multi-user permissions — M4 scope: see §5.6 + ADR-009 (deferred until Milestone 4).
 - Multi-factor authentication (MFA).
 - Plugin system and public API for third-party integrations.
 - Additional notification channels beyond Telegram/Email/Push (SMS, Discord, Slack, MQTT, Home Assistant, generic Webhooks).
