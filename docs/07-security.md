@@ -46,7 +46,41 @@ All user passwords are hashed using Argon2id prior to storage in PostgreSQL (`us
 ### 2.3 Authorization Model
 - **Current (pre-Milestone 4)**: Single-admin model. Every authenticated user has full access; `users.role` exists in the schema but is not yet enforced beyond distinguishing "admin" from future roles.
 - **Milestone 4**: Full RBAC, replacing the single-admin model — see charter §7 and blueprint roadmap. MFA is also deferred to Milestone 4; until then, account security relies on Argon2id hashing and login rate limiting (§4).
-- This phased approach is a deliberate scope decision, not an oversight — it keeps the auth surface small while the platform is single-user, and is revisited before multi-user/multi-site features ship.
+- This phased approach is a deliberate scope decision, not an oversight — it keeps the auth surface small while the platform is single-user, and is revisited before multi-user/multi-site features ship. Forward pointer: Milestone 4 RBAC/view-area proposal in §§2.4–2.5 per ADR-009.
+
+### 2.4 RBAC roles (Milestone 4 — proposed)
+
+Proposed, not yet enforced. Four RBAC roles govern login capabilities (see ADR-009):
+
+| Capability | Owner | Site-Admin | Operator | Viewer |
+|---|---|---|---|---|
+| users (invite/remove, assign roles) | allow | deny (own site: assign Operator/Viewer only) | deny | deny |
+| cameras (add/update/delete) | allow | allow (assigned sites) | deny | deny |
+| zones (create/update/delete) | allow | allow (assigned sites) | deny | deny |
+| rules (create/update/delete, enable) | allow | allow (assigned sites) | deny | deny |
+| channels (notification config) | allow | allow (assigned sites) | deny | deny |
+| faces (enroll/assign/reject) | allow | allow (assigned sites) | deny | deny |
+| audit (read per-tenant log) | allow (all sites) | allow (assigned sites) | allow (assigned sites, read) | allow (assigned sites, read) |
+| secrets (channel creds, rotation) | allow | deny | deny | deny |
+
+> Callout: an RBAC role governs login capabilities; a face-identity role labels enrolled faces — never interchange them.
+
+### 2.5 View areas (Milestone 4 — proposed)
+
+Proposed, not yet enforced. A view area is the intersection of 3 axes — Site × Camera-Zone × Data-class — enforced server-side on every read path (see ADR-009):
+
+| Data-class | Owner | Site-Admin | Operator | Viewer |
+|---|---|---|---|---|
+| video (live + playback, assigned Site × Camera-Zone) | allow | allow (assigned sites) | allow (assigned cameras) | allow (assigned cameras, no snapshot export) |
+| metadata (events, threat scores, rule matches) | allow | allow (assigned sites) | allow (assigned cameras) | allow (assigned cameras, read-only) |
+| identities (face profiles/recognitions) | allow | allow (assigned sites) | allow (assigned cameras) | allow (names only, no enrollment) |
+| audit (per-tenant log) | allow | allow (assigned sites) | read-only | read-only |
+
+Snapshot-export rule: Viewer gets no snapshot/clip export; Operator export follows assigned cameras; Site-Admin/Owner export within scope; all exports write to `audit_log`.
+
+Tenant-isolation notes: Postgres RLS (`current_setting('app.site_id')` policies per `05-data-model.md` §6) backstops API guards; per-tenant camera-credential redaction builds on §3 (full RTSP/ONVIF credentials never cross site scope — serialized redacted form only); WebSocket rooms (`site:{id}`) and MQTT ACLs follow the same tenant context (`06-api-spec.md` §§1.0/1.8).
+
+Per-tenant audit rule: every audit entry carries `audit_log.site_id` with the 1-year minimum retention retained; cross-site reads require Owner.
 
 ---
 
@@ -92,4 +126,4 @@ Audit log entries are retained for a minimum of 1 year regardless of general eve
 
 ## 7. Traceability
 
-This document implements SRS §4.3 (NFR-SEC-01..06) in full, and is consumed by `06-api-spec.md` (auth endpoints, WebSocket handshake, audit-log endpoint) and `05-data-model.md` (`users`, `audit_log` tables).
+This document implements SRS §4.3 (NFR-SEC-01..06) in full, and is consumed by `06-api-spec.md` (auth endpoints, WebSocket handshake, audit-log endpoint) and `05-data-model.md` (`users`, `audit_log` tables). Multitenancy deltas (§§2.4–2.5) follow ADR-009.
