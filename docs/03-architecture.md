@@ -98,6 +98,21 @@ flowchart LR
 
 The Hardware Profile Detection component (part of Health & Observability) determines, at startup, which of the above tiers is active and feature-flags the rest of the system accordingly — no manual configuration is required to get a working deployment on a given tier.
 
+### 1.4 Tenant-aware view (Milestone 4 — proposed)
+
+Proposed, not yet enforced (see ADR-009). Isolation boundary: Org → Site → services — one shared deployment where every request, job, and fan-out carries the owning site's scope:
+
+```mermaid
+flowchart TD
+    ORG["Org"] --> SITE["Site (tenant root)"]
+    SITE --> API["REST guards (X-Site-ID + membership + capability)"]
+    API --> RLS[("Postgres RLS backstop")]
+    API --> WS["Redis WS rooms (site:{id})"]
+    API --> MQTT["MQTT ACLs (per-site topics)"]
+```
+
+Enforcement-point list (in check order; checks run before event fan-out): REST guards → RLS → Redis WS rooms → MQTT ACLs. A request that fails the REST guard never reaches fan-out; RLS guarantees a missed guard cannot leak rows; WS rooms and MQTT ACLs scope delivery to the owning site only.
+
 ---
 
 ## 2. Core Subsystems & Component Responsibilities
@@ -180,3 +195,4 @@ The Hardware Profile Detection component (part of Health & Observability) determ
 - Sequencing of Behavior → Face → Rule Engine → Threat Scoring → Notifications follows the AI Pipeline defined in `blueprint.md`; it is implemented as a chain of BullMQ jobs rather than a single monolithic process, preserving independent scalability while keeping event ordering deterministic per event.
 - Redis's role is strictly cache, job queue, WebSocket fan-out, and rate limiting, per `blueprint.md` §"Redis Responsibilities" — it must never be relied upon as a durable event store or system-of-record.
 - All subsystems in §2 map directly to functional requirements in `02-srs.md` (EIS, RES, TAS, FRS, NFS, STORE, API, HOS) for traceability.
+- Tenant-aware enforcement points (§1.4: REST guards → RLS → WS rooms → MQTT ACLs) follow ADR-009; each enforcement-point is checked before event fan-out.
