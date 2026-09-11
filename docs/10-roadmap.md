@@ -16,24 +16,26 @@ flowchart LR
 
 ## Milestone 0: Foundation (MVP Core)
 - [x] Comprehensive documentation, specs, and architecture design.
-- [ ] Author the 8 foundational ADRs called out in `blueprint.md` (Frigate as NVR core, event-driven architecture, face provider abstraction, storage choice, hardware profiles, streaming, Redis responsibilities, local-first philosophy) — these lock in hard-to-reverse decisions and should land before implementation begins in earnest.
-- [ ] Frigate MQTT event ingestion service setup (NestJS), including durable/ephemeral event classification (FR-EIS-02).
-- [ ] PostgreSQL + `pgvector` database container setup; Redis + BullMQ queue setup; MQTT broker setup with authentication enabled.
-- [ ] Basic live stream integration via go2rtc/WebRTC, with MJPEG fallback.
-- [ ] Camera onboarding: add a camera via RTSP/ONVIF details, provisioned into Frigate without manual config edits (FR-API-03).
-- [ ] Recording playback: retrieve/proxy Frigate recordings for a camera and time range (FR-API-04).
-- [ ] Auth foundation: user login (JWT/RS256, Argon2id password hashing), single-admin model; audit logging enabled from this milestone onward, not deferred (`07-security.md` §5).
-- [ ] Hardware profile detection at startup, driving the initial (minimal) feature-flag system (FR-HOS-03).
-- [ ] Simple web dashboard showing active cameras, health metrics, and a real-time event log via WebSocket.
-- [ ] Single-command Docker Compose stack with TLS via Traefik and Docker Secrets for all credentials (no hardcoded secrets).
+- [x] Author the 8 foundational ADRs called out in `blueprint.md` (Frigate as NVR core, event-driven architecture, face provider abstraction, storage choice, hardware profiles, streaming, Redis responsibilities, local-first philosophy) — these lock in hard-to-reverse decisions and should land before implementation begins in earnest.
+- [x] Frigate MQTT event ingestion service setup (NestJS), including durable/ephemeral event classification (FR-EIS-02).
+- [x] PostgreSQL + `pgvector` database container setup; Redis + BullMQ queue setup; MQTT broker setup with authentication enabled.
+- [x] Basic live stream integration via go2rtc/WebRTC, with MJPEG fallback.
+- [x] Camera onboarding: add a camera via RTSP/ONVIF details, provisioned into Frigate without manual config edits (FR-API-03).
+- [x] Recording playback: retrieve/proxy Frigate recordings for a camera and time range (FR-API-04).
+- [x] Auth foundation: user login (JWT/RS256, Argon2id password hashing), single-admin model; audit logging enabled from this milestone onward, not deferred (`07-security.md` §5).
+- [x] Hardware profile detection at startup, driving the initial (minimal) feature-flag system (FR-HOS-03).
+- [x] Simple web dashboard showing active cameras, health metrics, and a real-time event log via WebSocket.
+- [x] Single-command Docker Compose stack with TLS via Traefik and Docker Secrets for all credentials (no hardcoded secrets).
+- _Status 2026-09-11: implemented (`backend/` NestJS + Prisma, `frontend/` Next.js, `ai-service/` FastAPI, compose stack, migrations + seed). Live-stack verification pending a Docker host._
 
 ## Milestone 1: Intelligence Engine
-- [ ] Polygon zone configuration interface on dashboard, backed by `/cameras/:id/zones` (FR-RES-01).
-- [ ] Rule engine supporting time-of-day, object-type, and zone-scoped rules, backed by `/rules` CRUD (FR-RES-02, FR-RES-04).
-- [ ] Threat scoring engine integration (`04-ai-design.md` §3), with per-event score breakdown stored for auditability.
-- [ ] Outbound notification channels: Telegram, Email, Push — with per-camera/zone rate limiting (FR-NFS-03) and channel configuration/test-send endpoints.
-- [ ] Storage estimation: per-camera disk usage/runway based on resolution, bitrate, and retention (FR-STORE-01).
-- [ ] Automated event history retention and partitioning cleanup jobs, configurable per camera (FR-STORE-03).
+- [x] Polygon zone configuration interface on dashboard, backed by `/cameras/:id/zones` (FR-RES-01).
+- [x] Rule engine supporting time-of-day, object-type, and zone-scoped rules, backed by `/rules` CRUD (FR-RES-02, FR-RES-04).
+- [x] Threat scoring engine integration (`04-ai-design.md` §3), with per-event score breakdown stored for auditability.
+- [x] Outbound notification channels: Telegram, Email, Push — with per-camera/zone rate limiting (FR-NFS-03) and channel configuration/test-send endpoints.
+- [x] Storage estimation: per-camera disk usage/runway based on resolution, bitrate, and retention (FR-STORE-01).
+- [x] Automated event history retention and partitioning cleanup jobs, configurable per camera (FR-STORE-03).
+- _Status 2026-09-11: implemented (zones/rules/notifications/retention modules, BullMQ scoring chain with zone multipliers, dashboard pages). Live delivery verification pending a Docker host._
 
 ## Milestone 2: Advanced Behavioral Analytics
 - [ ] Dwell time and loitering detection pipeline.
