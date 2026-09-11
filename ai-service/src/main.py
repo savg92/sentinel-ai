@@ -1,11 +1,14 @@
-"""FastAPI entry — behavior stub (M0) + faces (mock dev-tier) + scoring."""
+"""FastAPI entry — behavior analysis (M2) + faces + scoring."""
 from __future__ import annotations
 
 import os
+import time
+from typing import List, Optional
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from pydantic import BaseModel
 
+from behavior import STORE
 from providers import provider_for_profile
 from scoring import score_threat
 
@@ -27,9 +30,13 @@ async def health() -> dict:
 
 class BehaviorRequest(BaseModel):
     object_type: str = "person"
+    event_id: str = ""
+    box: Optional[List[float]] = None  # [x, y, w, h] normalized 0-1
+    zone: str = ""
+    timestamp: Optional[float] = None
+    # Legacy M0 fields: used only when no event_id/box track is supplied.
     dwell_seconds: int = 0
     crossing_count: int = 0
-    zone: str = "perimeter"
 
 
 class BehaviorResponse(BaseModel):
@@ -41,13 +48,17 @@ class BehaviorResponse(BaseModel):
 
 @app.post("/behavior/analyze", response_model=BehaviorResponse)
 async def behavior_analyze(req: BehaviorRequest) -> BehaviorResponse:
-    # TODO(M2): real loitering/standing/crossing from bbox track history.
-    return BehaviorResponse(
-        behavior="normal",
-        behavior_multiplier=1.0,
-        dwell_seconds=req.dwell_seconds,
-        crossing_count=req.crossing_count,
-    )
+    from behavior import CROSSING_THRESHOLD, LOITER_SECONDS, MULTIPLIERS, analyze
+
+    if req.event_id and req.box and len(req.box) == 4:
+        track = STORE.observe(req.event_id, req.timestamp or time.time(), (req.box[0], req.box[1], req.box[2], req.box[3]), req.zone)
+        behavior, mult, dwell, crossings = analyze(track)
+        return BehaviorResponse(behavior=behavior, behavior_multiplier=mult, dwell_seconds=dwell, crossing_count=crossings)
+    if req.dwell_seconds >= LOITER_SECONDS:
+        return BehaviorResponse(behavior="loitering", behavior_multiplier=MULTIPLIERS["loitering"], dwell_seconds=req.dwell_seconds, crossing_count=req.crossing_count)
+    if req.crossing_count >= CROSSING_THRESHOLD:
+        return BehaviorResponse(behavior="repeated_crossing", behavior_multiplier=MULTIPLIERS["repeated_crossing"], dwell_seconds=req.dwell_seconds, crossing_count=req.crossing_count)
+    return BehaviorResponse(behavior="normal", behavior_multiplier=MULTIPLIERS["normal"], dwell_seconds=req.dwell_seconds, crossing_count=req.crossing_count)
 
 
 @app.post("/faces/extract")

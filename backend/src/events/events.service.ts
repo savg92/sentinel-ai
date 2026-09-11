@@ -1,5 +1,5 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import type { PersistedEvent as EventRow } from '@prisma/client';
+import type { BehaviorLog as BehaviorRow, PersistedEvent as EventRow } from '@prisma/client';
 import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
 
@@ -27,6 +27,20 @@ const toEvent = (e: EventRow): SentinelEvent => ({
   hasClip: e.hasClip,
 });
 
+export interface BehaviorEntry {
+  behaviorType: string;
+  dwellSeconds: number | null;
+  crossingCount: number | null;
+  at: string;
+}
+
+const toBehavior = (b: BehaviorRow): BehaviorEntry => ({
+  behaviorType: b.behaviorType,
+  dwellSeconds: b.dwellSeconds,
+  crossingCount: b.crossingCount,
+  at: b.createdAt.toISOString(),
+});
+
 export interface EventFilters {
   camera?: string;
   threatScoreMin?: number;
@@ -38,6 +52,7 @@ export interface EventFilters {
 export class EventsService {
   private readonly memory = new Map<string, SentinelEvent>();
   private readonly memoryBookmarks = new Map<string, { eventId: string; note?: string }>();
+  private readonly memoryBehavior = new Map<string, BehaviorEntry[]>();
 
   constructor(@Optional() @Inject(PRISMA) private readonly prisma: Prisma) {}
 
@@ -143,5 +158,22 @@ export class EventsService {
       this.memoryBookmarks.set(id, { eventId: id, note });
     }
     return { eventId: id, bookmarked: true, note };
+  }
+
+  /** Persist one behavior analysis outcome per scoring pass (FR-TAS-01..03). */
+  async recordBehavior(eventId: string, entry: { behaviorType: string; dwellSeconds: number; crossingCount: number }): Promise<void> {
+    if (this.prisma) {
+      await this.prisma.behaviorLog.create({ data: { eventId, ...entry } });
+      return;
+    }
+    const list = this.memoryBehavior.get(eventId) ?? [];
+    list.push({ ...entry, dwellSeconds: entry.dwellSeconds, crossingCount: entry.crossingCount, at: new Date().toISOString() });
+    this.memoryBehavior.set(eventId, list);
+  }
+
+  async getBehavior(eventId: string): Promise<BehaviorEntry[]> {
+    if (!this.prisma) return this.memoryBehavior.get(eventId) ?? [];
+    const rows = await this.prisma.behaviorLog.findMany({ where: { eventId }, orderBy: { createdAt: 'desc' }, take: 20 });
+    return rows.map(toBehavior);
   }
 }

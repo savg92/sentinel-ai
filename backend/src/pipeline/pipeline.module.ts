@@ -23,6 +23,8 @@ export interface ScoreJob {
   cameraId: string;
   /** Frigate zone names from the detection payload (mapped to our zones by name). */
   frigateZones: string[];
+  /** Normalized bbox [x, y, w, h] for behavior tracking (FR-TAS-01). */
+  box?: [number, number, number, number];
 }
 
 function redisConnection(): Redis | null {
@@ -92,23 +94,42 @@ export class PipelineWorkerService implements OnModuleInit, OnModuleDestroy {
     const base = process.env.AI_SERVICE_URL ?? 'http://ai-service:8000';
     try {
       const ctl = new AbortController();
-      const t = setTimeout(() => ctl.abort(), 5000);
+      const t = setTimeout(() => ctl.abort(), 10000);
       try {
-        const res = await fetch(`${base}/threat/score`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            object_type: data.objectType,
-            hour: data.hour,
-            zone_multiplier: zoneMultiplier,
-            behavior: 'normal',
-            identity_tier: 'unknown',
-          }),
-          signal: ctl.signal,
+        const post = async (path: string, payload: unknown) => {
+          const res = await fetch(`${base}${path}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            signal: ctl.signal,
+          });
+          if (!res.ok) throw new Error(`ai-service ${path} → ${res.status}`);
+          return (await res.json()) as Record<string, number | string>;
+        };
+        // Behavior first (FR-TAS-01..03): track history → behavior multiplier.
+        const zone = data.frigateZones[0] ?? '';
+        const behav = await post('/behavior/analyze', {
+          event_id: data.eventId,
+          object_type: data.objectType,
+          ...(data.box ? { box: data.box } : {}),
+          zone,
+          timestamp: Date.now() / 1000,
+        }).catch(() => ({ behavior: 'normal', behavior_multiplier: 1.0, dwell_seconds: 0, crossing_count: 0 }));
+        const behavior = String(behav.behavior ?? 'normal');
+        const dwellSeconds = Number(behav.dwell_seconds ?? 0);
+        const crossingCount = Number(behav.crossing_count ?? 0);
+        await this.events.recordBehavior(data.eventId, { behaviorType: behavior, dwellSeconds, crossingCount }).catch((err: Error) => this.log.error(`behavior persist: ${err.message}`));
+
+        const scored = await post('/threat/score', {
+          object_type: data.objectType,
+          hour: data.hour,
+          zone_multiplier: zoneMultiplier,
+          behavior,
+          identity_tier: 'unknown',
         });
-        if (!res.ok) throw new Error(`ai-service ${res.status}`);
-        const body = (await res.json()) as { threatScore: number; breakdown: Record<string, number> };
-        await this.events.updateThreat(data.eventId, body.threatScore, body.breakdown);
+        const threatScore = Number(scored.threatScore ?? 0);
+        const breakdown = (scored.breakdown ?? {}) as unknown as Record<string, number>;
+        await this.events.updateThreat(data.eventId, threatScore, breakdown);
         const updated = (await this.events.get(data.eventId)) ?? evt;
 
         // FR-RES-03: evaluate enabled rules against the scored event.
@@ -122,6 +143,7 @@ export class PipelineWorkerService implements OnModuleInit, OnModuleDestroy {
         }
         const reasons = [
           ...matched.map((r) => `Rule matched: ${r.name}`),
+          ...(behavior !== 'normal' ? [`Behavior: ${behavior} (dwell ${dwellSeconds}s, ${crossingCount} crossings)`] : []),
           ...(updated.threatScore > 70 ? [`threat score ${updated.threatScore} above alert threshold`] : []),
         ];
 

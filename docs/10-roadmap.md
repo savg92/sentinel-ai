@@ -38,11 +38,12 @@ flowchart LR
 - _Status 2026-09-11: implemented (zones/rules/notifications/retention modules, BullMQ scoring chain with zone multipliers, dashboard pages). Live delivery verification pending a Docker host._
 
 ## Milestone 2: Advanced Behavioral Analytics
-- [ ] Dwell time and loitering detection pipeline.
-- [ ] Standing detection analytics.
-- [ ] Repeated boundary crossing counter.
-- [ ] Dynamic threat score adjustments based on movement behavior (behavior multiplier, `04-ai-design.md` §3).
-- [ ] AI evaluation benchmark suite established (labeled clip set, precision/recall/false-positive tracking per `09-testing.md` §2.4) — behavior models don't ship without a baseline to regress against.
+- [x] Dwell time and loitering detection pipeline.
+- [x] Standing detection analytics.
+- [x] Repeated boundary crossing counter.
+- [x] Dynamic threat score adjustments based on movement behavior (behavior multiplier, `04-ai-design.md` §3).
+- [x] AI evaluation benchmark suite established (labeled clip set, precision/recall/false-positive tracking per `09-testing.md` §2.4) — behavior models don't ship without a baseline to regress against.
+- _Status 2026-09-11: implemented (`ai-service` track engine + `benchmarks/` suite with stored baseline, backend behavior-first pipeline with `behavior_logs`, event detail page). Live-camera validation pending a Docker host._
 
 ## Milestone 3: Identity & Facial Recognition
 - [ ] `IFaceProvider` abstraction interface implementation.

@@ -53,8 +53,8 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
     if (topic === 'frigate/stats') return { ephemeral: true }; // → Health service, never persisted.
     try {
       const msg = JSON.parse(raw) as {
-        id?: string; camera?: string; label?: string; type?: string; zones?: string[];
-        after?: { id?: string; camera?: string; label?: string; current_zones?: string[]; entered_zones?: string[] };
+        id?: string; camera?: string; label?: string; type?: string; zones?: string[]; box?: [number, number, number, number];
+        after?: { id?: string; camera?: string; label?: string; box?: [number, number, number, number]; current_zones?: string[]; entered_zones?: string[] };
       };
       // Frigate publishes {before, after, type: new|update|end}; accept the flat test shape too.
       const after = msg.after ?? {};
@@ -64,6 +64,7 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
       const frigateId = after.id ?? msg.id ?? `evt_${Date.now()}`;
       const frigateCamera = after.camera ?? msg.camera ?? 'unknown';
       const frigateZones = after.current_zones ?? after.entered_zones ?? msg.zones ?? [];
+      const box = after.box ?? msg.box;
       const seen = await this.events.findByFrigateId(frigateId);
       if (seen) return { durable: true, event: seen, duplicate: true };
       // FR-EIS-03: persist BEFORE any downstream enqueue.
@@ -85,6 +86,7 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
             hour: new Date(persisted.startTime).getHours(),
             cameraId: persisted.cameraId,
             frigateZones,
+            ...(box && box.length === 4 ? { box } : {}),
           });
         } catch (err) {
           this.log.error(`enqueue failed for ${persisted.eventId}: ${(err as Error).message}`);

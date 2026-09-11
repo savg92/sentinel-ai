@@ -1,0 +1,29 @@
+{
+  "n": 240,
+  "classes": {
+    "loitering": {
+      "precision": 1.0,
+      "recall": 0.9833,
+      "fp_rate": 0.0,
+      "fn_rate": 0.0167
+    },
+    "standing": {
+      "precision": 0.9828,
+      "recall": 0.95,
+      "fp_rate": 0.0056,
+      "fn_rate": 0.05
+    },
+    "repeated_crossing": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "fp_rate": 0.0,
+      "fn_rate": 0.0
+    },
+    "normal": {
+      "precision": 0.9524,
+      "recall": 1.0,
+      "fp_rate": 0.0167,
+      "fn_rate": 0.0
+    }
+  }
+}

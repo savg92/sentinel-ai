@@ -41,6 +41,7 @@ class CreateRuleDto {
 @Injectable()
 export class RulesService {
   private readonly memory = new Map<string, RuleLike & { name: string }>();
+  private readonly memoryMatches = new Map<string, Array<{ ruleId: string; matchedAt: string }>>();
 
   constructor(@Optional() @Inject(PRISMA) private readonly prisma: Prisma) {}
 
@@ -139,7 +140,27 @@ export class RulesService {
 
   /** Persist a durable RuleMatchedEvent (FR-RES-03). */
   async recordMatch(eventId: string, ruleId: string): Promise<void> {
-    if (this.prisma) await this.prisma.ruleMatch.create({ data: { eventId, ruleId } });
+    if (this.prisma) {
+      await this.prisma.ruleMatch.create({ data: { eventId, ruleId } });
+      return;
+    }
+    const list = this.memoryMatches.get(eventId) ?? [];
+    list.push({ ruleId, matchedAt: new Date().toISOString() });
+    this.memoryMatches.set(eventId, list);
+  }
+
+  async matchesFor(eventId: string): Promise<Array<{ ruleId: string; ruleName: string | null; matchedAt: string }>> {
+    if (this.prisma) {
+      const rows = await this.prisma.ruleMatch.findMany({ where: { eventId }, orderBy: { matchedAt: 'desc' }, take: 20 });
+      const out = [];
+      for (const row of rows) {
+        const rule = await this.prisma.rule.findUnique({ where: { id: row.ruleId } });
+        out.push({ ruleId: row.ruleId, ruleName: rule?.name ?? null, matchedAt: row.matchedAt.toISOString() });
+      }
+      return out;
+    }
+    const list = this.memoryMatches.get(eventId) ?? [];
+    return list.map((m) => ({ ruleId: m.ruleId, ruleName: this.memory.get(m.ruleId)?.name ?? null, matchedAt: m.matchedAt }));
   }
 }
 
