@@ -76,6 +76,7 @@ All system documentation, architecture decision records, and specification manua
 - [ADR-006: go2rtc / WebRTC for Low-Latency Streaming](./docs/adr/ADR-006-live-streaming.md)
 - [ADR-007: Redis Responsibilities & Boundaries](./docs/adr/ADR-007-redis-responsibilities.md)
 - [ADR-008: Local-First Philosophy & Optional Outbound Services](./docs/adr/ADR-008-local-first.md)
+- [ADR-009: Shared-Schema Multitenancy with site_id + Row-Level Security](./docs/adr/ADR-009-multitenancy.md)
 
 > These are authored as a Milestone 0 deliverable (see `10-roadmap.md`) since they lock in decisions that are expensive to reverse later.
 
