@@ -4,6 +4,10 @@
 
 Base URL: `https://<host>/api/v1` (TLS terminated at Traefik; plain HTTP only for local dev). All endpoints below require `Yes` auth unless noted, via a short-lived JWT (15 min) issued by `/auth/login`.
 
+### 1.0 Tenant context (Milestone 4 — proposed)
+
+Proposed, not yet enforced (see ADR-009). Every site-scoped request carries tenant context via the proposed `X-Site-ID` header (site path-scoping rule: `:id` resources resolve only within the header's site; cross-site ids return `403 site_forbidden` even when the row exists). Missing membership for the site, or a capability the caller's RBAC role lacks, returns `403 site_forbidden` with body `{"error":"site_forbidden"}` — never `404` masking, so clients can distinguish "no access" from "no such object".
+
 ### 1.1 Authentication & System
 | Method | Endpoint | Description | Auth Required |
 | :--- | :--- | :--- | :--- |
@@ -25,6 +29,8 @@ Base URL: `https://<host>/api/v1` (TLS terminated at Traefik; plain HTTP only fo
 | `GET` | `/cameras/:id/recordings` | Proxy/link to Frigate-managed recordings for a given time range (`from`, `to`) — playback (FR-API-04) | Yes |
 | `GET` | `/cameras/:id/storage-estimate` | Estimated storage usage/runway based on resolution, bitrate, and `retention_days` (FR-STORE-01) | Yes |
 
+*Tenant scoping (proposed): all §1.2 routes require `X-Site-ID` membership; camera rows resolve only within the header's site (`403 site_forbidden` otherwise).*
+
 ### 1.3 Zones (FR-RES-01)
 | Method | Endpoint | Description | Auth Required |
 | :--- | :--- | :--- | :--- |
@@ -32,6 +38,8 @@ Base URL: `https://<host>/api/v1` (TLS terminated at Traefik; plain HTTP only fo
 | `POST` | `/cameras/:id/zones` | Create a polygonal zone (`name`, `polygon_coords`, `threat_multiplier`) | Yes |
 | `PUT` | `/zones/:id` | Update zone geometry or threat multiplier | Yes |
 | `DELETE` | `/zones/:id` | Remove a zone (cascades to dependent rules, per data model FK) | Yes |
+
+*Tenant scoping (proposed): all §1.3 routes require `X-Site-ID` membership; zones resolve via parent camera's site (`403 site_forbidden` otherwise).*
 
 ### 1.4 Rules (FR-RES-02, FR-RES-04)
 | Method | Endpoint | Description | Auth Required |
@@ -42,6 +50,8 @@ Base URL: `https://<host>/api/v1` (TLS terminated at Traefik; plain HTTP only fo
 | `PATCH` | `/rules/:id/enable` | Enable or disable a rule without deleting it | Yes |
 | `DELETE` | `/rules/:id` | Remove a rule | Yes |
 
+*Tenant scoping (proposed): all §1.4 routes require `X-Site-ID` membership; rules resolve only within the header's site (`403 site_forbidden` otherwise).*
+
 ### 1.5 Events & Analytics
 | Method | Endpoint | Description | Auth Required |
 | :--- | :--- | :--- | :--- |
@@ -49,6 +59,8 @@ Base URL: `https://<host>/api/v1` (TLS terminated at Traefik; plain HTTP only fo
 | `GET` | `/events/:id` | Detailed event payload including snapshot, timeline, behavior flags, and `threat_score_breakdown` | Yes |
 | `POST` | `/events/:id/bookmark` | Bookmark event to prevent automatic retention pruning; creates a `recording_bookmarks` row | Yes |
 | `GET` | `/analytics/summary` | Aggregate stats (event volume trends, zone activity) from the Analytics Service | Yes |
+
+*Tenant scoping (proposed): all §1.5 routes require `X-Site-ID` membership; events/analytics resolve via parent camera's site (`403 site_forbidden` otherwise).*
 
 ### 1.6 Face Recognition Profiles (FR-FRS-01..06)
 | Method | Endpoint | Description | Auth Required |
@@ -63,6 +75,8 @@ Base URL: `https://<host>/api/v1` (TLS terminated at Traefik; plain HTTP only fo
 | `POST` | `/faces/recognitions/:id/assign` | Assign an unassigned recognition to a profile (`profile_id`) | Yes |
 | `POST` | `/faces/recognitions/:id/reject` | Reject/discard an unassigned recognition | Yes |
 
+*Tenant scoping (proposed): all §1.6 routes require `X-Site-ID` membership; face profiles are site-scoped per `05-data-model.md` §6 (`403 site_forbidden` otherwise).*
+
 ### 1.7 Notifications (FR-NFS-01..04)
 | Method | Endpoint | Description | Auth Required |
 | :--- | :--- | :--- | :--- |
@@ -71,11 +85,29 @@ Base URL: `https://<host>/api/v1` (TLS terminated at Traefik; plain HTTP only fo
 | `POST` | `/notifications/channels/:channel/test` | Send a test notification through the channel | Yes |
 | `GET` | `/notifications` | Paginated history of sent notifications (filter by camera, channel, date) | Yes |
 
+*Tenant scoping (proposed): all §1.7 routes require `X-Site-ID` membership; channels/history resolve only within the header's site (`403 site_forbidden` otherwise).*
+
+### 1.8 Role × endpoint matrix (proposed)
+
+Proposed, not yet enforced (see ADR-009; roles per `07-security.md` §2.4):
+
+| Endpoint group | Owner | Site-Admin | Operator | Viewer |
+|---|---|---|---|---|
+| §1.1 auth/system (`/audit-log` scoped) | allow | allow (assigned sites) | allow (read health, own audit) | allow (read health, own audit) |
+| §1.2 cameras & streams | allow | allow (assigned sites) | allow (assigned cameras, read + stream) | allow (assigned cameras, read + stream, no export) |
+| §1.3 zones | allow | allow (assigned sites) | 403 | 403 |
+| §1.4 rules | allow | allow (assigned sites) | 403 | 403 |
+| §1.5 events & analytics | allow | allow (assigned sites) | allow (assigned cameras) | allow (assigned cameras, read-only) |
+| §1.6 faces | allow | allow (assigned sites) | 403 (recognitions read-only where assigned) | 403 (names only) |
+| §1.7 notifications | allow | allow (assigned sites) | allow (assigned cameras, read) | allow (assigned cameras, read) |
+
 ---
 
 ## 2. WebSocket Gateway Specification
 
 URL: `wss://<host>/socket.io` (fanned out via Redis Pub/Sub per `03-architecture.md` §2.10)
+
+*Tenant scoping (proposed, see ADR-009): clients join `site:{id}` rooms only; the handshake carries a site claim validated against `memberships`, and events fan out solely to the owning site's room — a connection without a valid site claim joins no room.*
 
 ### 2.1 Server-to-Client Events
 
@@ -146,19 +178,19 @@ Emitted on a periodic interval and on state change (camera online/offline, CPU/m
 
 The MQTT broker (Mosquitto by default; swappable per the platform's modularity principle) is the system's sole event bus — Redis is never used as a substitute (see `03-architecture.md` §4).
 
-| Topic Pattern | Publisher | Subscriber | Purpose |
-| :--- | :--- | :--- | :--- |
-| `frigate/events` | Frigate NVR | Event Ingest Service | Raw detection event stream (start, update, end) |
-| `frigate/stats` | Frigate NVR | Health & Observability Service | System performance, FPS, detector temperatures (ephemeral) |
-| `sentinel/events/processed` | Event Ingest Engine | WebSocket Gateway | Processed events with threat scores attached |
-| `sentinel/events/rule_matched` | Rule Engine | Local subscribers (e.g. future Home Assistant integration) | Durable "rule matched" events, published for local consumption (SRS IR-01) |
-| `sentinel/events/face_recognized` | Face Provider | Local subscribers | Durable "face recognized" events |
-| `sentinel/events/notification_sent` | Notification Engine | Local subscribers | Durable "notification sent" events |
-| `sentinel/recordings/bookmarked` | Backend API | Local subscribers | Durable "recording bookmarked" events |
-| `sentinel/commands/face_reindex` | NestJS API | Python AI Service | Trigger background re-indexing of vector embeddings |
+| Topic Pattern | Publisher | Subscriber | Purpose | Tenant ACL (proposed) |
+| :--- | :--- | :--- | :--- | :--- |
+| `frigate/events` | Frigate NVR | Event Ingest Service | Raw detection event stream (start, update, end) | Pre-tenant ingest path; site resolved at ingest via camera mapping (proposed). |
+| `frigate/stats` | Frigate NVR | Health & Observability Service | System performance, FPS, detector temperatures (ephemeral) | Pre-tenant ingest path; stats carry no tenant data (proposed). |
+| `sentinel/events/processed` | Event Ingest Engine | WebSocket Gateway | Processed events with threat scores attached | Gateway forwards only to the owning `site:{id}` room after the membership check (proposed). |
+| `sentinel/events/rule_matched` | Rule Engine | Local subscribers (e.g. future Home Assistant integration) | Durable "rule matched" events, published for local consumption (SRS IR-01) | Subscriber ACL must present a site claim matching the rule's site (proposed). |
+| `sentinel/events/face_recognized` | Face Provider | Local subscribers | Durable "face recognized" events | Subscriber ACL must present a site claim matching the profile's site (proposed). |
+| `sentinel/events/notification_sent` | Notification Engine | Local subscribers | Durable "notification sent" events | Subscriber ACL must present a site claim matching the event's site (proposed). |
+| `sentinel/recordings/bookmarked` | Backend API | Local subscribers | Durable "recording bookmarked" events | Publisher stamps the owning site; subscribers filter by site claim (proposed). |
+| `sentinel/commands/face_reindex` | NestJS API | Python AI Service | Trigger background re-indexing of vector embeddings | Command carries `site_id`; the worker re-indexes only that site's profiles (proposed). |
 
 ---
 
 ## 4. Traceability
 
-Every endpoint group above maps to a functional requirement group in `02-srs.md`: §1.2–1.3 → EIS/API, §1.3 → RES, §1.5 → TAS, §1.6 → FRS, §1.7 → NFS, `/system/*` and `health:update` → HOS, `/cameras/:id/storage-estimate` → STORE.
+Every endpoint group above maps to a functional requirement group in `02-srs.md`: §1.2–1.3 → EIS/API, §1.3 → RES, §1.5 → TAS, §1.6 → FRS, §1.7 → NFS, `/system/*` and `health:update` → HOS, `/cameras/:id/storage-estimate` → STORE. Multitenancy deltas (§1.0 tenant context, §1.8 role matrix, WS `site:{id}` rooms, MQTT ACLs) implement SRS §3.9 FR-MT-01..04 (proposed) per ADR-009.
