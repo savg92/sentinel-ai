@@ -182,7 +182,8 @@ The MQTT broker (Mosquitto by default; swappable per the platform's modularity p
 | :--- | :--- | :--- | :--- | :--- |
 | `frigate/events` | Frigate NVR | Event Ingest Service | Raw detection event stream (start, update, end) | Pre-tenant ingest path; site resolved at ingest via camera mapping (proposed). |
 | `frigate/stats` | Frigate NVR | Health & Observability Service | System performance, FPS, detector temperatures (ephemeral) | Pre-tenant ingest path; stats carry no tenant data (proposed). |
-| `sentinel/events/processed` | Event Ingest Engine | WebSocket Gateway | Processed events with threat scores attached | Gateway forwards only to the owning `site:{id}` room after the membership check (proposed). |
+| `sentinel/events/processed` | Event Pipeline Worker (BullMQ) | WebSocket Gateway, Home Assistant integration | Processed events with threat scores attached | Gateway forwards only to the owning `site:{id}` room after the membership check (proposed). |
+| `sentinel/alerts/<camera>` | Notification Engine (M4 mqtt channel) | Home Assistant integration, local automation hubs | Notification-grade alerts per camera, JSON with score + reasons | Same site scoping as notification delivery (proposed). |
 | `sentinel/events/rule_matched` | Rule Engine | Local subscribers (e.g. future Home Assistant integration) | Durable "rule matched" events, published for local consumption (SRS IR-01) | Subscriber ACL must present a site claim matching the rule's site (proposed). |
 | `sentinel/events/face_recognized` | Face Provider | Local subscribers | Durable "face recognized" events | Subscriber ACL must present a site claim matching the profile's site (proposed). |
 | `sentinel/events/notification_sent` | Notification Engine | Local subscribers | Durable "notification sent" events | Subscriber ACL must present a site claim matching the event's site (proposed). |

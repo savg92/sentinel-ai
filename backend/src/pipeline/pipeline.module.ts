@@ -131,6 +131,14 @@ export class PipelineWorkerService implements OnModuleInit, OnModuleDestroy {
         const breakdown = (scored.breakdown ?? {}) as unknown as Record<string, number>;
         await this.events.updateThreat(data.eventId, threatScore, breakdown);
         const updated = (await this.events.get(data.eventId)) ?? evt;
+        publishSentinel('sentinel/events/processed', {
+          eventId: updated.eventId,
+          cameraId: updated.cameraId,
+          objectType: updated.objectType,
+          threatScore: updated.threatScore,
+          startTime: updated.startTime,
+          hasSnapshot: updated.hasSnapshot,
+        });
 
         // FR-RES-03: evaluate enabled rules against the scored event.
         const rules = await this.rules.enabledRules().catch(() => []);

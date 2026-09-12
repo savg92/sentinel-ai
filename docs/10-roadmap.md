@@ -64,8 +64,9 @@ flowchart LR
 - [ ] Fine-grained Role-Based Access Control (RBAC), replacing the single-admin model.
   - [ ] Tenant contracts (`X-Site-ID` header, 403 matrix, WS rooms, MQTT ACLs) per `06-api-spec.md` §1.0/1.8 and ADR-009.
 - [ ] Multi-Factor Authentication (MFA) setup.
-- [ ] Additional notification channels: SMS, Discord, Slack, MQTT, generic Webhooks (deferred here per PRD §6 Out of Scope).
-- [ ] Home Assistant native integration component, consuming the `sentinel/events/*` MQTT topics already published from M1 onward (`06-api-spec.md` §3).
+- [x] Additional notification channels: SMS, Discord, Slack, MQTT, generic Webhooks (deferred here per PRD §6 Out of Scope).
+- [x] Home Assistant native integration component, consuming the `sentinel/events/*` MQTT topics already published from M1 onward (`06-api-spec.md` §3).
+- _Status 2026-09-11 (partial M4): channels + HA integration implemented; multitenancy/RBAC/MFA/SDK/CLI-MCP remain open._
 - [ ] Plugin extension SDK and public REST/gRPC API.
   - [ ] Agent CLI surface (`sentinel` commands, `--format` default `json`) per `11-agent-interface.md` §§1–4 and ADR-010.
   - [ ] Agent MCP stdio tool surface (`sentinel_*` tools) per `11-agent-interface.md` §5 and ADR-010.

@@ -1,4 +1,4 @@
-import { shouldNotify } from './notifications.module';
+import { discordPayload, mqttAlertTopic, shouldNotify, slackPayload, twilioAuthHeader, twilioBody, webhookPayload, type NotifyJob } from './notifications.module';
 
 describe('shouldNotify (FR-NFS-03 rate limiting)', () => {
   const NOW = 1_000_000;
@@ -18,5 +18,39 @@ describe('shouldNotify (FR-NFS-03 rate limiting)', () => {
   it('breaks through on a significant score jump (+10)', () => {
     expect(shouldNotify(NOW - 10_000, 60, 70, NOW)).toBe(true);
     expect(shouldNotify(NOW - 10_000, 60, 69, NOW)).toBe(false);
+  });
+});
+
+describe('M4 provider payload builders', () => {
+  const job: NotifyJob = { eventId: 'e1', cameraId: 'porch', objectType: 'person', score: 85, reasons: ['Rule matched: night'] };
+
+  it('builds discord and slack message payloads', () => {
+    expect(discordPayload('hi')).toEqual({ content: 'hi' });
+    expect(slackPayload('hi')).toEqual({ text: 'hi' });
+  });
+
+  it('encodes twilio form bodies and basic auth', () => {
+    const body = twilioBody('+1555', '+1666', 'a&b=c');
+    expect(body).toContain('To=%2B1555');
+    expect(body).toContain('Body=a%26b%3Dc');
+    expect(twilioAuthHeader('sid', 'tok')).toBe(`Basic ${Buffer.from('sid:tok').toString('base64')}`);
+  });
+
+  it('defaults mqtt topics per camera, honoring overrides', () => {
+    expect(mqttAlertTopic(job, 'porch')).toBe('sentinel/alerts/porch');
+    expect(mqttAlertTopic(job, 'porch', 'custom/topic')).toBe('custom/topic');
+    expect(mqttAlertTopic(undefined, 'unknown')).toBe('sentinel/alerts/unknown');
+  });
+
+  it('shapes webhook payloads with event context', () => {
+    expect(webhookPayload(job, 'porch', 'text')).toEqual({
+      cameraId: 'porch',
+      eventId: 'e1',
+      objectType: 'person',
+      score: 85,
+      reasons: ['Rule matched: night'],
+      text: 'text',
+    });
+    expect(webhookPayload(undefined, 'unknown', 'test').eventId).toBeNull();
   });
 });

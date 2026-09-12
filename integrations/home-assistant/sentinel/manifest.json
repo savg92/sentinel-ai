@@ -1,0 +1,10 @@
+{
+  "domain": "sentinel",
+  "name": "Sentinel AI",
+  "version": "0.1.0",
+  "documentation": "https://github.com/savg92/sentinel-ai",
+  "issue_tracker": "https://github.com/savg92/sentinel-ai/issues",
+  "dependencies": ["mqtt"],
+  "codeowners": ["@savg92"],
+  "iot_class": "local_push"
+}

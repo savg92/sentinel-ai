@@ -15,7 +15,8 @@ import { publishSentinel } from '../common/mqtt-pub';
 
 export const NOTIFY_QUEUE = 'NOTIFY_QUEUE';
 export const NOTIFY_CONNECTION = 'NOTIFY_CONNECTION';
-export const CHANNELS = ['telegram', 'email', 'push'] as const;
+// M1 core: telegram, email, push. M4 expansion: sms, discord, slack, mqtt, webhook.
+export const CHANNELS = ['telegram', 'email', 'push', 'sms', 'discord', 'slack', 'mqtt', 'webhook'] as const;
 export type Channel = (typeof CHANNELS)[number];
 
 export interface NotifyJob {
@@ -24,6 +25,39 @@ export interface NotifyJob {
   objectType: string;
   score: number;
   reasons: string[];
+}
+
+/** Pure payload builders — unit-tested, transport lives in send(). */
+export function discordPayload(text: string): { content: string } {
+  return { content: text };
+}
+
+export function slackPayload(text: string): { text: string } {
+  return { text };
+}
+
+export function twilioBody(to: string, from: string, text: string): string {
+  return new URLSearchParams({ To: to, From: from, Body: text }).toString();
+}
+
+export function twilioAuthHeader(accountSid: string, authToken: string): string {
+  return `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString('base64')}`;
+}
+
+export function mqttAlertTopic(job: NotifyJob | undefined, cameraId: string, topic?: string): string {
+  void job;
+  return topic ?? `sentinel/alerts/${cameraId}`;
+}
+
+export function webhookPayload(job: NotifyJob | undefined, cameraId: string, text: string): Record<string, unknown> {
+  return {
+    cameraId,
+    eventId: job?.eventId ?? null,
+    objectType: job?.objectType ?? 'test',
+    score: job?.score ?? 0,
+    reasons: job?.reasons ?? [],
+    text,
+  };
 }
 
 /** FR-NFS-03: at most 1 alert per camera per 60s, unless the score jumped significantly (+10). */
@@ -130,7 +164,7 @@ export class NotificationsService {
         continue;
       }
       try {
-        await this.send(channel, c.config, this.format(job));
+        await this.send(channel, c.config, this.format(job), job);
         await this.record(job, channel, 'sent');
         publishSentinel('sentinel/events/notification_sent', { eventId: job.eventId, channel, status: 'sent' });
         this.gateway.emitNotificationSent({ eventId: job.eventId, channel, status: 'sent' });
@@ -167,7 +201,7 @@ export class NotificationsService {
     if (status === 'sent') this.memoryLast.set(`${job.cameraId}:${channel}`, { at: Date.now(), score: job.score });
   }
 
-  private async send(channel: string, config: Record<string, unknown>, text: string): Promise<void> {
+  private async send(channel: string, config: Record<string, unknown>, text: string, job?: NotifyJob): Promise<void> {
     if (channel === 'telegram') {
       const botToken = (config.botToken as string) || readSecret('TELEGRAM_BOT_TOKEN', '');
       const chatId = config.chatId as string;
@@ -207,6 +241,65 @@ export class NotificationsService {
         body: JSON.stringify({ title: 'Sentinel AI alert', message: text }),
       });
       if (!res.ok) throw new Error(`push webhook ${res.status}`);
+      return;
+    }
+    if (channel === 'sms') {
+      // Twilio Programmable SMS. SID/from-number in channel config; auth token
+      // prefers config.authToken, falls back to the TWILIO_AUTH_TOKEN secret.
+      const accountSid = (config.accountSid as string) || readSecret('TWILIO_ACCOUNT_SID', '');
+      const authToken = (config.authToken as string) || readSecret('TWILIO_AUTH_TOKEN', '');
+      const to = config.to as string;
+      const from = config.from as string;
+      if (!accountSid || !authToken || !to || !from) throw new Error('sms requires config {accountSid, to, from} + authToken (or TWILIO_* secrets)');
+      const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Messages.json`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: twilioAuthHeader(accountSid, authToken) },
+        body: twilioBody(to, from, text),
+      });
+      if (!res.ok) throw new Error(`twilio sms ${res.status}`);
+      return;
+    }
+    if (channel === 'discord') {
+      const webhookUrl = config.webhookUrl as string;
+      if (!webhookUrl) throw new Error('discord requires config.webhookUrl');
+      const res = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(discordPayload(text)),
+      });
+      if (!res.ok) throw new Error(`discord ${res.status}`);
+      return;
+    }
+    if (channel === 'slack') {
+      const webhookUrl = config.webhookUrl as string;
+      if (!webhookUrl) throw new Error('slack requires config.webhookUrl');
+      const res = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(slackPayload(text)),
+      });
+      if (!res.ok) throw new Error(`slack ${res.status}`);
+      return;
+    }
+    if (channel === 'mqtt') {
+      // Fan out to local MQTT subscribers (automation hubs, HA) under a
+      // per-camera topic. Delivery is broker-accepted; the bus is reliable LAN.
+      const cameraId = job?.cameraId ?? 'unknown';
+      publishSentinel(mqttAlertTopic(job, cameraId, config.topic as string | undefined), {
+        ...webhookPayload(job, cameraId, text),
+        at: new Date().toISOString(),
+      });
+      return;
+    }
+    if (channel === 'webhook') {
+      const url = (config.url as string) || (config.webhookUrl as string);
+      if (!url) throw new Error('webhook requires config.url');
+      const res = await fetch(url, {
+        method: (config.method as string) ?? 'POST',
+        headers: { 'Content-Type': 'application/json', ...((config.headers as Record<string, string>) ?? {}) },
+        body: JSON.stringify(webhookPayload(job, job?.cameraId ?? 'unknown', text)),
+      });
+      if (!res.ok) throw new Error(`webhook ${res.status}`);
       return;
     }
     throw new Error(`unknown channel: ${channel}`);
