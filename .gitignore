@@ -6,3 +6,9 @@ out/
 .DS_Store
 secrets/*
 !secrets/.gitkeep
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+.omo*

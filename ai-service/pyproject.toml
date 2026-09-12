@@ -1,0 +1,23 @@
+[project]
+name = "sentinel-ai-service"
+version = "0.1.0"
+description = "Sentinel AI behavior + face services (FastAPI)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi==0.115.0",
+    "uvicorn[standard]==0.30.6",
+    "pydantic==2.9.2",
+    "numpy==2.1.2",
+    "opencv-contrib-python-headless==4.10.0.84",
+    "python-multipart==0.0.18",
+    "httpx==0.27.2",
+]
+
+[dependency-groups]
+dev = [
+    "pytest==8.3.3",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
