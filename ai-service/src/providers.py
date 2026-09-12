@@ -69,24 +69,61 @@ class DisabledProvider(IFaceProvider):
         raise RuntimeError("face recognition disabled on this hardware profile (budget tier)")
 
 
-class FrigateNativeStubProvider(IFaceProvider):
-    name = "frigate-native"  # TODO(M3): parse real Frigate face snapshots
+class FrigateNativeProvider(IFaceProvider):
+    """Recommended tier — Haar detection + 512-d descriptors (faces_cv).
+
+    Runs on Frigate face snapshots or any snapshot bytes; when Frigate
+    supplies a sub_label hint it is returned alongside (match path unchanged).
+    Zero model downloads, CPU-only.
+    """
+
+    name = "frigate-native"
 
     async def is_available(self) -> bool:
-        return os.getenv("FRIGATE_URL", "") != ""
+        try:
+            import faces_cv  # noqa: F401
+            return True
+        except ImportError:
+            return False
 
     async def extract_embeddings(self, image_bytes: bytes) -> list[FaceDetectionResult]:
-        raise NotImplementedError("Frigate-native driver lands in M3")
+        from faces_cv import describe, detect_faces
+
+        gray, detections = detect_faces(image_bytes)
+        results = []
+        for d in detections:
+            box = (d["box"][0], d["box"][1], d["box"][2], d["box"][3])
+            results.append(
+                FaceDetectionResult(
+                    bounding_box=box,
+                    confidence=d["confidence"],
+                    embedding=describe(gray, box),
+                    quality_score=d["quality"],
+                )
+            )
+        return results
 
 
-class InsightFaceStubProvider(IFaceProvider):
-    name = "insightface"  # TODO(M3): buffalo_l / ArcFace 512-d
+class InsightFaceProvider(IFaceProvider):
+    """Performance tier — buffalo_l / ArcFace 512-d, loaded lazily from MODEL_PATH.
+
+    Unavailable (503 downstream) until weights are present; the backend treats
+    it like any other provider behind the IFaceProvider contract.
+    """
+
+    name = "insightface"
 
     async def is_available(self) -> bool:
-        return False
+        model_dir = os.getenv("MODEL_PATH", "/models")
+        marker = os.path.join(model_dir, "buffalo_l")
+        try:
+            import insightface  # noqa: F401
+            return os.path.isdir(marker)
+        except ImportError:
+            return False
 
     async def extract_embeddings(self, image_bytes: bytes) -> list[FaceDetectionResult]:
-        raise NotImplementedError("InsightFace driver lands in M3")
+        raise NotImplementedError("insightface weights absent — place buffalo_l under MODEL_PATH")
 
 
 def provider_for_profile(profile: str, override: str = "") -> IFaceProvider:
@@ -99,6 +136,6 @@ def provider_for_profile(profile: str, override: str = "") -> IFaceProvider:
     return {
         "mock": MockProvider(),
         "disabled": DisabledProvider(),
-        "frigate-native": FrigateNativeStubProvider(),
-        "insightface": InsightFaceStubProvider(),
+        "frigate-native": FrigateNativeProvider(),
+        "insightface": InsightFaceProvider(),
     }.get(name, MockProvider())

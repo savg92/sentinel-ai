@@ -161,6 +161,31 @@ model FaceProfile {
   @@map("face_profiles")
 }
 
+// Embeddings are written/read as raw SQL (`::vector` casts) — the client
+// can't bind pgvector values. HNSW cosine index lives in migrations/*.sql.
+model FaceEmbedding {
+  id           String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  profileId    String? @map("profile_id") @db.Uuid
+  embedding    Unsupported("vector(512)")?
+  snapshotPath String? @map("snapshot_path") @db.VarChar(500)
+  confidence   Float   @default(1.0)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("face_embeddings")
+}
+
+model FaceRecognition {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  eventId      String   @map("event_id") @db.Uuid
+  profileId    String?  @map("profile_id") @db.Uuid
+  embedding    Unsupported("vector(512)")?
+  similarity   Float?
+  snapshotPath String?  @map("snapshot_path") @db.VarChar(500)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("face_recognitions")
+}
+
 // M1 outbound channel configs (06-api-spec.md §1.7). Secrets (bot tokens,
 // SMTP passwords) live in config JSONB but are NEVER returned by the API.
 model NotificationChannel {

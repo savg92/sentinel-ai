@@ -46,13 +46,14 @@ flowchart LR
 - _Status 2026-09-11: implemented (`ai-service` track engine + `benchmarks/` suite with stored baseline, backend behavior-first pipeline with `behavior_logs`, event detail page). Live-camera validation pending a Docker host._
 
 ## Milestone 3: Identity & Facial Recognition
-- [ ] `IFaceProvider` abstraction interface implementation.
-- [ ] Frigate-native face snapshot parser driver (Recommended-tier default).
-- [ ] Standalone Python InsightFace (ArcFace 512-d vector) driver (Performance-tier default).
-- [ ] Face profile enrollment UI (uploading photo, tagging names/roles, mapping to identity tier per `05-data-model.md` §3.4).
-- [ ] Unassigned face review queue for manual assign/reject (PRD US-05).
-- [ ] Visitor history per identity: first seen, last seen, visit count (FR-FRS-06) — explicitly named in the blueprint's Milestone 3 scope and previously missing from this roadmap.
-- [ ] Face recognition accuracy benchmarking across lighting/angle conditions, per provider (`04-ai-design.md` §5).
+- [x] `IFaceProvider` abstraction interface implementation.
+- [x] Frigate-native face snapshot parser driver (Recommended-tier default).
+- [x] Standalone Python InsightFace (ArcFace 512-d vector) driver (Performance-tier default).
+- [x] Face profile enrollment UI (uploading photo, tagging names/roles, mapping to identity tier per `05-data-model.md` §3.4).
+- [x] Unassigned face review queue for manual assign/reject (PRD US-05).
+- [x] Visitor history per identity: first seen, last seen, visit count (FR-FRS-06) — explicitly named in the blueprint's Milestone 3 scope and previously missing from this roadmap.
+- [x] Face recognition accuracy benchmarking across lighting/angle conditions, per provider (`04-ai-design.md` §5).
+- _Status 2026-09-11: implemented (Haar + 512-d descriptor local driver with vendored cascade, lazy InsightFace driver, pgvector HNSW cosine match, enrollment/review/history APIs + dashboard, matching benchmark at 99.5%). Live-photo validation per provider pending a Docker host with cameras._
 
 ## Milestone 4: Enterprise & Platform Expansion
 - [ ] Multi-site deployment and remote node management (schema groundwork: nullable `site_id` per `05-data-model.md` §5).

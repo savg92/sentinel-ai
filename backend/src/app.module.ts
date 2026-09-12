@@ -6,6 +6,7 @@ import { JwtAuthGuard } from './auth/jwt.guard';
 import { CamerasModule } from './cameras/cameras.module';
 import { DbModule } from './db/db.module';
 import { EventsModule } from './events/events.module';
+import { FacesModule } from './faces/faces.module';
 import { HealthModule } from './health/health.module';
 import { IngestModule } from './ingest/ingest.module';
 import { NotificationsModule } from './notifications/notifications.module';
@@ -23,6 +24,7 @@ import { AuditModule } from './audit/audit.module';
     AuthModule,
     CamerasModule,
     EventsModule,
+    FacesModule,
     HealthModule,
     IngestModule,
     PipelineModule,

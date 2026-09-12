@@ -6,6 +6,10 @@ export function setAccessToken(t: string) {
   accessToken = t;
 }
 
+export function getAccessToken(): string {
+  return accessToken;
+}
+
 export async function api(path: string, init: RequestInit = {}) {
   const res = await fetch(`${API}${path}`, {
     ...init,

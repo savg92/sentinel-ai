@@ -20,7 +20,7 @@ export default function Home() {
         <EventTimeline events={events} />
       </section>
       <nav>
-        <a href="/cameras">Cameras</a> | <a href="/zones">Zones</a> | <a href="/rules">Rules</a> | <a href="/events">Events</a> | <a href="/channels">Channels</a> | <a href="/login">Login</a>
+        <a href="/cameras">Cameras</a> | <a href="/zones">Zones</a> | <a href="/rules">Rules</a> | <a href="/events">Events</a> | <a href="/faces">Faces</a> | <a href="/channels">Channels</a> | <a href="/login">Login</a>
       </nav>
     </main>
   );

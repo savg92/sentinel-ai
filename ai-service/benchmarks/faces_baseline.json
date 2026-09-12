@@ -1,0 +1,15 @@
+{
+  "genuine": {
+    "n": 100,
+    "min": 0.7679,
+    "mean": 0.9081
+  },
+  "impostor": {
+    "n": 190,
+    "max": 0.8176,
+    "mean": -0.0215
+  },
+  "best_threshold": 0.76,
+  "best_accuracy": 0.9947,
+  "target_accuracy": 0.95
+}

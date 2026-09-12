@@ -1,0 +1,286 @@
+import { Body, Controller, Delete, Get, Injectable, Logger, Module, Param, Post, Put, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { UseInterceptors, UploadedFile, Inject, Optional } from '@nestjs/common';
+import { IsOptional, IsString } from 'class-validator';
+import { randomUUID } from 'crypto';
+import { mkdir, unlink, writeFile } from 'fs/promises';
+import * as path from 'path';
+import { AuditService } from '../audit/audit.module';
+import { AuditModule } from '../audit/audit.module';
+import { PRISMA } from '../db/db.module';
+import type { Prisma } from '../db/db.module';
+import { DbModule } from '../db/db.module';
+
+export const FACE_ROLES = ['family', 'friend', 'service', 'unknown', 'visitor'] as const;
+
+/** 05-data-model.md §3.4: role → F_identity tier used by threat scoring. */
+export function identityTierFor(role: string): string {
+  if (role === 'family') return 'family';
+  if (role === 'unknown') return 'unknown';
+  return 'visitor'; // friend, service, visitor
+}
+
+interface ExtractedFace {
+  boundingBox: [number, number, number, number];
+  confidence: number;
+  embedding: number[];
+  qualityScore: number;
+}
+
+const MIN_QUALITY = Number(process.env.FACE_MIN_QUALITY ?? 0.15);
+// Default from ai-service/benchmarks/faces.py (best 0.76, conservative toward precision).
+const MATCH_THRESHOLD = Number(process.env.FACE_MATCH_THRESHOLD ?? 0.8);
+const SNAPSHOT_DIR = process.env.SNAPSHOT_DIR ?? '/data/snapshots';
+
+@Injectable()
+export class FacesService {
+  private readonly log = new Logger(FacesService.name);
+
+  constructor(@Optional() @Inject(PRISMA) private readonly prisma: Prisma) {}
+
+  private requireDb() {
+    if (!this.prisma) throw new ServiceUnavailableException('face service requires Postgres + pgvector (degraded mode)');
+    return this.prisma;
+  }
+
+  private aiBase(): string {
+    return process.env.AI_SERVICE_URL ?? 'http://ai-service:8000';
+  }
+
+  async extract(image: Buffer): Promise<ExtractedFace[]> {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 15000);
+    try {
+      const form = new FormData();
+      form.append('image', new Blob([new Uint8Array(image)], { type: 'image/jpeg' }), 'snapshot.jpg');
+      const res = await fetch(`${this.aiBase()}/faces/extract`, { method: 'POST', body: form, signal: ctl.signal });
+      if (!res.ok) throw new Error(`ai-service faces/extract → ${res.status}`);
+      const body = (await res.json()) as { faces: ExtractedFace[] };
+      return body.faces ?? [];
+    } finally {
+      clearTimeout(t);
+    }
+  }
+
+  private async saveSnapshot(image: Buffer): Promise<string> {
+    await mkdir(SNAPSHOT_DIR, { recursive: true });
+    const dest = path.join(SNAPSHOT_DIR, `${Date.now()}-${randomUUID()}.jpg`);
+    await writeFile(dest, image);
+    return dest;
+  }
+
+  private vecLiteral(embedding: number[]): string {
+    return `[${embedding.join(',')}]`;
+  }
+
+  async listProfiles() {
+    return this.requireDb().faceProfile.findMany({ orderBy: { createdAt: 'desc' } });
+  }
+
+  async createProfile(dto: { name: string; role?: string; notes?: string }) {
+    const prisma = this.requireDb();
+    const role = dto.role ?? 'unknown';
+    if (!FACE_ROLES.includes(role as (typeof FACE_ROLES)[number])) throw new Error(`unknown role: ${role}`);
+    return prisma.faceProfile.create({ data: { name: dto.name, role, identityTier: identityTierFor(role), notes: dto.notes ?? null } });
+  }
+
+  async updateProfile(id: string, dto: { name?: string; role?: string; notes?: string }) {
+    const prisma = this.requireDb();
+    if (dto.role && !FACE_ROLES.includes(dto.role as (typeof FACE_ROLES)[number])) throw new Error(`unknown role: ${dto.role}`);
+    try {
+      return await prisma.faceProfile.update({
+        where: { id },
+        data: {
+          ...(dto.name ? { name: dto.name } : {}),
+          ...(dto.role ? { role: dto.role, identityTier: identityTierFor(dto.role) } : {}),
+          ...(dto.notes !== undefined ? { notes: dto.notes ?? null } : {}),
+        },
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  async deleteProfile(id: string) {
+    // Enrolled embeddings cascade per FK; recognitions keep history with profile set null.
+    const prisma = this.requireDb();
+    await prisma.faceRecognition.updateMany({ where: { profileId: id }, data: { profileId: null } });
+    await prisma.faceProfile.delete({ where: { id } }).catch(() => null);
+    return { id, deleted: true };
+  }
+
+  /** Enroll a reference photo (FR-FRS-05): detect → quality gate → store pgvector embedding. */
+  async enroll(profileId: string, image: Buffer) {
+    const prisma = this.requireDb();
+    const profile = await prisma.faceProfile.findUnique({ where: { id: profileId } });
+    if (!profile) throw new Error('profile not found');
+    const faces = await this.extract(image);
+    const best = faces.sort((a, b) => b.qualityScore - a.qualityScore)[0];
+    if (!best) throw new UnprocessableEntityException('no face detected in photo');
+    if (best.qualityScore < MIN_QUALITY) throw new UnprocessableEntityException(`low quality crop (${best.qualityScore.toFixed(2)} < ${MIN_QUALITY})`);
+    const snapshotPath = await this.saveSnapshot(image);
+    await prisma.$executeRaw`INSERT INTO face_embeddings (profile_id, embedding, snapshot_path, confidence)
+      VALUES (${profileId}::uuid, ${this.vecLiteral(best.embedding)}::vector, ${snapshotPath}, ${best.confidence})`;
+    return { profileId, snapshotPath, qualityScore: best.qualityScore };
+  }
+
+  async unassigned() {
+    return this.requireDb().faceRecognition.findMany({ where: { profileId: null }, orderBy: { createdAt: 'desc' }, take: 100 });
+  }
+
+  /** Identify a snapshot: extract → pgvector HNSW cosine match (FR-FRS-04) → auto-assign or queue. */
+  async recognize(eventId: string | undefined, image: Buffer) {
+    const prisma = this.requireDb();
+    const faces = await this.extract(image);
+    const best = faces.sort((a, b) => b.qualityScore - a.qualityScore)[0];
+    if (!best) throw new UnprocessableEntityException('no face detected in snapshot');
+    const snapshotPath = await this.saveSnapshot(image);
+    const eid = eventId ?? randomUUID();
+
+    let match: { profile_id: string; similarity: number } | null = null;
+    try {
+      const rows = await prisma.$queryRaw<Array<{ profile_id: string; similarity: number }>>`
+        SELECT profile_id, 1 - (embedding <=> ${this.vecLiteral(best.embedding)}::vector) AS similarity
+        FROM face_embeddings
+        ORDER BY embedding <=> ${this.vecLiteral(best.embedding)}::vector
+        LIMIT 1`;
+      if (rows.length > 0) match = rows[0];
+    } catch (err) {
+      this.log.error(`pgvector match failed: ${(err as Error).message}`);
+    }
+
+    if (match && match.similarity >= MATCH_THRESHOLD) {
+      const row = await prisma.faceRecognition.create({
+        data: { eventId: eid, profileId: match.profile_id, similarity: match.similarity, snapshotPath },
+      });
+      await this.updateVisitorHistory(match.profile_id);
+      return { status: 'assigned', recognitionId: row.id, profileId: match.profile_id, similarity: match.similarity };
+    }
+    const row = await prisma.faceRecognition.create({
+      data: { eventId: eid, profileId: null, similarity: match?.similarity ?? null, snapshotPath },
+    });
+    return { status: 'unassigned', recognitionId: row.id, profileId: null, similarity: match?.similarity ?? null };
+  }
+
+  async assign(recognitionId: string, profileId: string) {
+    const prisma = this.requireDb();
+    try {
+      const row = await prisma.faceRecognition.update({ where: { id: recognitionId }, data: { profileId } });
+      await this.updateVisitorHistory(profileId);
+      return row;
+    } catch {
+      return null;
+    }
+  }
+
+  async reject(recognitionId: string) {
+    const prisma = this.requireDb();
+    const row = await prisma.faceRecognition.findUnique({ where: { id: recognitionId } });
+    if (row?.snapshotPath) await unlink(row.snapshotPath).catch(() => null);
+    await prisma.faceRecognition.delete({ where: { id: recognitionId } }).catch(() => null);
+    return { id: recognitionId, deleted: true };
+  }
+
+  /** Visitor history per identity (FR-FRS-06): first/last seen + visit count. */
+  async history(profileId: string) {
+    const prisma = this.requireDb();
+    const profile = await prisma.faceProfile.findUnique({ where: { id: profileId } });
+    if (!profile) return null;
+    const recent = await prisma.faceRecognition.findMany({ where: { profileId }, orderBy: { createdAt: 'desc' }, take: 50 });
+    return { ...profile, recent };
+  }
+
+  private async updateVisitorHistory(profileId: string): Promise<void> {
+    if (!this.prisma) return;
+    const agg = await this.prisma.faceRecognition.aggregate({
+      where: { profileId },
+      _count: true,
+      _min: { createdAt: true },
+      _max: { createdAt: true },
+    });
+    await this.prisma.faceProfile.update({
+      where: { id: profileId },
+      data: { firstSeen: agg._min.createdAt, lastSeen: agg._max.createdAt, visitCount: agg._count },
+    }).catch((err: Error) => this.log.error(`visitor history: ${err.message}`));
+  }
+}
+
+class CreateProfileDto {
+  @IsString() name!: string;
+  @IsString() @IsOptional() role?: string;
+  @IsString() @IsOptional() notes?: string;
+}
+
+class AssignDto {
+  @IsString() profileId!: string;
+}
+
+@Controller('faces')
+export class FacesController {
+  constructor(
+    private readonly faces: FacesService,
+    private readonly audit: AuditService,
+  ) {}
+
+  @Get('profiles') profiles() {
+    return this.faces.listProfiles();
+  }
+
+  @Post('profiles')
+  async createProfile(@Body() dto: CreateProfileDto) {
+    const profile = await this.faces.createProfile(dto);
+    this.audit.record('face_profile.enroll', 'face_profile', undefined);
+    return profile;
+  }
+
+  @Put('profiles/:id')
+  updateProfile(@Param('id') id: string, @Body() dto: Partial<CreateProfileDto>) {
+    return this.faces.updateProfile(id, dto);
+  }
+
+  @Delete('profiles/:id')
+  deleteProfile(@Param('id') id: string) {
+    return this.faces.deleteProfile(id);
+  }
+
+  @Post('profiles/:id/enroll')
+  @UseInterceptors(FileInterceptor('image'))
+  enroll(@Param('id') id: string, @UploadedFile() file?: { buffer: Buffer }) {
+    if (!file) throw new UnprocessableEntityException('multipart field "image" is required');
+    const res = this.faces.enroll(id, file.buffer);
+    this.audit.record('face_profile.enroll', 'face_profile', undefined);
+    return res;
+  }
+
+  @Get('profiles/:id/history') history(@Param('id') id: string) {
+    return this.faces.history(id);
+  }
+
+  @Get('unassigned') unassigned() {
+    return this.faces.unassigned();
+  }
+
+  @Post('recognitions')
+  @UseInterceptors(FileInterceptor('image'))
+  recognize(@Body() body: { eventId?: string }, @UploadedFile() file?: { buffer: Buffer }) {
+    if (!file) throw new UnprocessableEntityException('multipart field "image" is required');
+    return this.faces.recognize(body?.eventId, file.buffer);
+  }
+
+  @Post('recognitions/:id/assign')
+  async assign(@Param('id') id: string, @Body() dto: AssignDto) {
+    const row = await this.faces.assign(id, dto.profileId);
+    this.audit.record('face.assign', 'face_recognition', undefined);
+    return row;
+  }
+
+  @Post('recognitions/:id/reject')
+  async reject(@Param('id') id: string) {
+    const res = await this.faces.reject(id);
+    this.audit.record('face.reject', 'face_recognition', undefined);
+    return res;
+  }
+}
+
+@Module({ imports: [DbModule, AuditModule], controllers: [FacesController], providers: [FacesService], exports: [FacesService] })
+export class FacesModule {}
