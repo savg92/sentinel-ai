@@ -91,7 +91,7 @@ Enforced by the global `TenantGuard` (see ADR-009). Every site-scoped request ca
 
 *Tenant scoping (enforced): all §1.7 routes require `X-Site-ID` membership; notification history resolves via parent camera's site (`403 site_forbidden` otherwise), while channel configs remain deployment-level and require the `channels.manage` capability.*
 
-*Plugin contract (enforced, ADR-012): every channel is a `ChannelPlugin` in the registry. `GET /notifications/channels` exposes each channel's `requiredConfig`; `PUT /notifications/channels/:channel` rejects unknown channels and missing keys at configure time instead of failing at send time.*
+*Plugin contract (enforced, ADR-012): every channel is a `ChannelPlugin` in the registry — 8 built-ins plus operator-installed `*.plugin.js` descriptors auto-loaded from `PLUGINS_DIR` at startup. `GET /notifications/channels` exposes each channel's `requiredConfig`; `PUT /notifications/channels/:channel` rejects unknown channels and missing keys at configure time instead of failing at send time.*
 
 *Locale rendering (enforced, ADR-011): channel configs accept an optional `locale` (`en`/`es`/`de`, default `en`); alert headlines and test sends render in that locale. Rule-name reason lines stay operator-defined and are never translated.*
 
