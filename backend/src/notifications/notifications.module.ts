@@ -32,6 +32,27 @@ export interface NotifyJob {
   reasons: string[];
 }
 
+/** Per-locale alert headline templates (ADR-011: UI + outbound bodies localized). */
+export const ALERT_LOCALES = ['en', 'es', 'de'] as const;
+
+export function alertText(locale: string | undefined, job: NotifyJob | undefined, cameraId: string): string {
+  const score = job?.score ?? 0;
+  const objectType = job?.objectType ?? 'test';
+  switch (locale) {
+    case 'es':
+      return `Sentinel AI — ${objectType} @ ${cameraId} (puntuación ${score})`;
+    case 'de':
+      return `Sentinel AI — ${objectType} @ ${cameraId} (Wert ${score})`;
+    default:
+      return `Sentinel AI — ${objectType} @ ${cameraId} (score ${score})`;
+  }
+}
+
+export function channelLocale(config: Record<string, unknown>): string {
+  const locale = config.locale;
+  return typeof locale === 'string' && (ALERT_LOCALES as readonly string[]).includes(locale) ? locale : 'en';
+}
+
 /** Pure payload builders — unit-tested, transport lives in send(). */
 export function discordPayload(text: string): { content: string } {
   return { content: text };
@@ -84,6 +105,18 @@ export const REQUIRED_CONFIG: Record<string, string[]> = {
   webhook: [],
 };
 
+/** Optional keys every channel accepts (`locale` renders alert bodies per ADR-011). */
+export const OPTIONAL_CONFIG: Record<string, string[]> = {
+  telegram: ['locale'],
+  email: ['locale'],
+  push: ['locale'],
+  sms: ['locale', 'authToken'],
+  discord: ['locale'],
+  slack: ['locale'],
+  mqtt: ['locale', 'topic'],
+  webhook: ['locale', 'url', 'webhookUrl', 'method', 'headers'],
+};
+
 interface ChannelRow {
   channel: string;
   enabled: boolean;
@@ -109,6 +142,7 @@ export class NotificationsService {
       this.plugins.register({
         name,
         requiredConfig: REQUIRED_CONFIG[name] ?? [],
+        optionalConfig: OPTIONAL_CONFIG[name] ?? [],
         sender: (config, text, job) => this.sendBuiltin(name, config, text, job),
       });
     }
@@ -202,8 +236,10 @@ export class NotificationsService {
   async testSend(channel: string): Promise<{ channel: string; ok: boolean; detail: string }> {
     const c = await this.getChannel(channel);
     if (!c.enabled) return { channel, ok: false, detail: 'channel disabled' };
+    const locale = channelLocale(c.config);
+    const probe: NotifyJob = { eventId: 'test', cameraId: 'test', objectType: 'test', score: 0, reasons: [] };
     try {
-      await this.send(channel, c.config, 'Sentinel AI test notification — your channel works.');
+      await this.send(channel, c.config, `${alertText(locale, probe, probe.cameraId)} — OK`);
       return { channel, ok: true, detail: 'sent' };
     } catch (err) {
       return { channel, ok: false, detail: (err as Error).message };
@@ -223,7 +259,7 @@ export class NotificationsService {
         continue;
       }
       try {
-        await this.send(channel, c.config, this.format(job), job);
+        await this.send(channel, c.config, this.format(job, channelLocale(c.config)), job);
         await this.record(job, channel, 'sent');
         const siteId = await this.siteOf(job.cameraId);
         publishSite(siteId, ['events', 'notification_sent'], { eventId: job.eventId, channel, status: 'sent' });
@@ -236,8 +272,8 @@ export class NotificationsService {
     }
   }
 
-  private format(job: NotifyJob): string {
-    return `Sentinel AI — ${job.objectType} @ ${job.cameraId} (score ${job.score})\n${job.reasons.join('\n')}`;
+  private format(job: NotifyJob, locale?: string): string {
+    return `${alertText(locale, job, job.cameraId)}\n${job.reasons.join('\n')}`;
   }
 
   /** Most recent delivery for this camera+channel, with the score that triggered it. */

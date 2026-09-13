@@ -66,3 +66,19 @@ describe('PluginRegistry (ADR-012 config-time validation)', () => {
     expect(registry.names()).toEqual(['email']);
   });
 });
+
+describe('per-locale alert bodies (ADR-011)', () => {
+  const job = { eventId: 'e', cameraId: 'porch', objectType: 'person', score: 80, reasons: ['r'] };
+
+  it('renders headlines per locale with EN fallback', async () => {
+    const { alertText, channelLocale } = await import('./notifications.module');
+    expect(alertText('es', job, 'porch')).toContain('puntuación 80');
+    expect(alertText('de', job, 'porch')).toContain('Wert 80');
+    expect(alertText('en', job, 'porch')).toContain('score 80');
+    expect(alertText('fr', job, 'porch')).toContain('score 80');
+    expect(alertText(undefined, job, 'porch')).toContain('score 80');
+    expect(channelLocale({ locale: 'es' })).toBe('es');
+    expect(channelLocale({ locale: 'xx' })).toBe('en');
+    expect(channelLocale({})).toBe('en');
+  });
+});

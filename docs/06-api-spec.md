@@ -93,6 +93,8 @@ Enforced by the global `TenantGuard` (see ADR-009). Every site-scoped request ca
 
 *Plugin contract (enforced, ADR-012): every channel is a `ChannelPlugin` in the registry. `GET /notifications/channels` exposes each channel's `requiredConfig`; `PUT /notifications/channels/:channel` rejects unknown channels and missing keys at configure time instead of failing at send time.*
 
+*Locale rendering (enforced, ADR-011): channel configs accept an optional `locale` (`en`/`es`/`de`, default `en`); alert headlines and test sends render in that locale. Rule-name reason lines stay operator-defined and are never translated.*
+
 ### 1.8 Role × endpoint matrix (enforced)
 
 Enforced by the global `TenantGuard` (see ADR-009; roles per `07-security.md` §2.4):

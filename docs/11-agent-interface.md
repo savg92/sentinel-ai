@@ -117,9 +117,9 @@ Ops commands mirror the system endpoints in `06-api-spec.md` §1.1, the storage 
 - `sentinel audit-log [--user/--action/--from/--to] --site <site-id>` — paginated per-tenant audit trail (mirrors `GET /audit-log`, NFR-SEC-05); cross-site reads require `Owner`, others are scoped to assigned sites.
 - `sentinel analytics summary [--camera/--from/--to] --site <site-id>` — aggregate stats: event volume trends, zone activity (mirrors `GET /analytics/summary`).
 
-## 5. MCP tool surface (implemented: cli/src/mcp.ts, stdio)
+## 5. MCP tool surface (implemented: cli/src/mcp.ts stdio + cli/src/mcp-http.ts HTTP)
 
-The MCP server runs over stdio only (spawned as a subprocess by the agent host — no ports, no TLS; HTTP transport explicitly deferred per ADR-010). One tool per operation group, named exactly `sentinel_<group>_<op>` (all-lowercase snake_case). Every tool takes a required `site_id` string (maps `X-Site-ID` / the `site:{id}` claim, following the WebSocket `site:{id}` rooms in `06-api-spec.md` §2 and the MQTT site-claim ACLs in §3); cross-scope calls return `site_forbidden` error structs. Write tools take a required `confirm: true` boolean (mirroring the CLI `--confirm` rule in §1).
+The MCP server runs over stdio (spawned as a subprocess by the agent host — no ports, no TLS) and over Streamable HTTP (`cli/src/mcp-http.ts`, Bearer `SENTINEL_TOKEN`, `SENTINEL_MCP_PORT` default 8099, same tool names and `confirm` gating). One tool per operation group, named exactly `sentinel_<group>_<op>` (all-lowercase snake_case). Every tool takes a required `site_id` string (maps `X-Site-ID` / the `site:{id}` claim, following the WebSocket `site:{id}` rooms in `06-api-spec.md` §2 and the MQTT site-claim ACLs in §3); cross-scope calls return `site_forbidden` error structs. Write tools take a required `confirm: true` boolean (mirroring the CLI `--confirm` rule in §1).
 
 | Tool | Mirrors (§§2–4 CLI) | Input (all require `site_id`) | Notes |
 |---|---|---|---|
