@@ -103,7 +103,7 @@ Per-tenant audit rule: every audit entry carries `audit_log.site_id` with the 1-
 
 ## 4. API & Network Security
 
-- **General Rate Limiting**: NestJS Throttler guards limit REST endpoint requests to 100 requests per minute per IP to prevent abuse.
+- **General Rate Limiting**: NestJS Throttler guards limit REST endpoint requests to 100 requests per minute per IP to prevent abuse. Counters live in Redis (`RedisThrottlerStorage`) so limits hold across replicas and restarts, with process-memory fallback when Redis is unreachable.
 - **Auth-Specific Rate Limiting**: `/auth/login` is limited more strictly — 5 attempts per minute per IP with exponential backoff — since a 100/min ceiling is too permissive against credential brute-forcing. Repeated failures are written to the audit log (§5).
 - **CORS Protection**: Access control headers restricted strictly to configured local domain/IP origins.
 - **Input Validation**: All API request payloads validated via `class-validator` and `class-transformer` schemas to prevent SQL injection and remote code execution.

@@ -126,6 +126,7 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
             hour: new Date(persisted.startTime).getHours(),
             cameraId: persisted.cameraId,
             frigateZones,
+            requestId: persisted.eventId,
             ...(box && box.length === 4 ? { box } : {}),
           });
         } catch (err) {

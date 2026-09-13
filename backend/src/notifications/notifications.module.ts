@@ -31,6 +31,7 @@ export interface NotifyJob {
   objectType: string;
   score: number;
   reasons: string[];
+  requestId?: string;
 }
 
 /** Per-locale alert headline templates (ADR-011: UI + outbound bodies localized). */
@@ -264,7 +265,7 @@ export class NotificationsService {
         await this.send(channel, c.config, this.format(job, channelLocale(c.config)), job);
         await this.record(job, channel, 'sent');
         const siteId = await this.siteOf(job.cameraId);
-        publishSite(siteId, ['events', 'notification_sent'], { eventId: job.eventId, channel, status: 'sent' });
+        publishSite(siteId, ['events', 'notification_sent'], { eventId: job.eventId, channel, status: 'sent', requestId: job.requestId ?? job.eventId });
         this.gateway.emitNotificationSent({ eventId: job.eventId, channel, status: 'sent' });
       } catch (err) {
         this.log.error(`${channel} send failed: ${(err as Error).message}`);

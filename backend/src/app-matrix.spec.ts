@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from 'crypto';
 import { NestFactory } from '@nestjs/core';
-import type { INestApplication } from '@nestjs/common';
+import { ValidationPipe, type INestApplication } from '@nestjs/common';
 import { sign as signJwt } from 'jsonwebtoken';
 import { AppModule } from './app.module';
 
@@ -22,6 +22,7 @@ describe('global auth matrix (07-security.md §2, 06-api-spec §1.0)', () => {
     process.env.SKIP_MQTT = '1';
     app = await NestFactory.create(AppModule, { logger: ['error'] });
     app.setGlobalPrefix('api/v1');
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
     const server = await app.listen(0);
     const addr = server.address();
     const port = typeof addr === 'object' && addr ? addr.port : 0;

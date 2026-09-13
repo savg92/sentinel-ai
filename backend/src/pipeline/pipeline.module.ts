@@ -26,6 +26,8 @@ export interface ScoreJob {
   frigateZones: string[];
   /** Normalized bbox [x, y, w, h] for behavior tracking (FR-TAS-01). */
   box?: [number, number, number, number];
+  /** Correlation id carried across queue, AI calls, MQTT, and WS frames. */
+  requestId?: string;
 }
 
 function redisConnection(): Redis | null {
@@ -93,6 +95,7 @@ export class PipelineWorkerService implements OnModuleInit, OnModuleDestroy {
       this.log.warn(`score: event ${data.eventId} not found`);
       return;
     }
+    const requestId = data.requestId ?? data.eventId;
     // Resolve Frigate zone names to our zones (matched by name — operators
     // name Sentinel zones after their Frigate zones) for the M_zone multiplier.
     const cameraZones = await this.zones.forCamera(data.cameraId).catch(() => []);
@@ -145,6 +148,7 @@ export class PipelineWorkerService implements OnModuleInit, OnModuleDestroy {
         publishSite(await this.siteOf(updated.cameraId), ['events', 'processed'], {
           eventId: updated.eventId,
           cameraId: updated.cameraId,
+          requestId,
           objectType: updated.objectType,
           threatScore: updated.threatScore,
           startTime: updated.startTime,
@@ -158,7 +162,7 @@ export class PipelineWorkerService implements OnModuleInit, OnModuleDestroy {
         );
         for (const rule of matched) {
           await this.rules.recordMatch(updated.eventId, rule.id).catch((err: Error) => this.log.error(`rule match persist: ${err.message}`));
-          publishSite(await this.siteOf(updated.cameraId), ['events', 'rule_matched'], { eventId: updated.eventId, ruleId: rule.id, threatScore: updated.threatScore });
+          publishSite(await this.siteOf(updated.cameraId), ['events', 'rule_matched'], { eventId: updated.eventId, ruleId: rule.id, threatScore: updated.threatScore, requestId });
         }
         const reasons = [
           ...matched.map((r) => `Rule matched: ${r.name}`),
@@ -169,6 +173,7 @@ export class PipelineWorkerService implements OnModuleInit, OnModuleDestroy {
         this.gateway.emitEventNew({
           eventId: updated.eventId,
           cameraId: updated.cameraId,
+          requestId,
           objectType: updated.objectType,
           threatScore: updated.threatScore,
           startTime: updated.startTime,
@@ -177,6 +182,7 @@ export class PipelineWorkerService implements OnModuleInit, OnModuleDestroy {
         if (matched.length > 0 || updated.threatScore > 70) {
           this.gateway.emitThreatAlert({
             eventId: updated.eventId,
+            requestId,
             severity: updated.threatScore >= 85 ? 'CRITICAL' : 'HIGH',
             threatScore: updated.threatScore,
             reasons,
@@ -190,6 +196,7 @@ export class PipelineWorkerService implements OnModuleInit, OnModuleDestroy {
           objectType: updated.objectType,
           score: updated.threatScore,
           reasons,
+          requestId,
         };
         if (this.notifyQueue) {
           await this.notifyQueue.add('notify', notifyJob).catch((err: Error) => this.log.error(`notify enqueue: ${err.message}`));

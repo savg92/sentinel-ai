@@ -3,6 +3,7 @@ import type { BehaviorLog as BehaviorRow, PersistedEvent as EventRow } from '@pr
 import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
 import { publishSite } from '../common/mqtt-pub';
+import { correlationId } from '../common/correlation';
 import { siteForbidden } from '../tenant/tenant.module';
 
 export interface SentinelEvent {
@@ -217,7 +218,7 @@ export class EventsService {
         const cam = await this.prisma.camera.findUnique({ where: { id: evt.cameraId }, select: { siteId: true } });
         site = cam?.siteId ?? null;
       }
-      publishSite(site, ['recordings', 'bookmarked'], { eventId: id, cameraId: evt?.cameraId ?? null, note: note ?? null });
+      publishSite(site, ['recordings', 'bookmarked'], { eventId: id, cameraId: evt?.cameraId ?? null, note: note ?? null, requestId: correlationId() ?? id });
     } else {
       this.memoryBookmarks.set(id, { eventId: id, note });
     }
