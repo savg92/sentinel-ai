@@ -9,6 +9,7 @@ import { FacesModule } from '../faces/faces.module';
 import { FacesService } from '../faces/faces.module';
 import { PIPELINE_QUEUE, PipelineModule, ScoreJob } from '../pipeline/pipeline.module';
 import { readSecret } from '../common/secrets';
+import { presenceSnapshot, touchPresence } from '../common/presence';
 
 // Durable vs ephemeral per 02-srs.md FR-EIS-02.
 const DURABLE = new Set(['person', 'car', 'dog', 'cat', 'doorbell', 'rule_matched', 'notification_sent', 'face_recognized', 'recording_bookmarked']);
@@ -57,8 +58,25 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /** Last Frigate traffic per camera key (local name or <node>/<name>); drives presence. */
+  lastSeen(): Record<string, string> {
+    return presenceSnapshot();
+  }
+
+  private touch(cameraKey: string): void {
+    touchPresence(cameraKey);
+  }
+
   async handle(topic: string, raw: string) {
-    if (topic === 'frigate/stats') return { ephemeral: true }; // → Health service, never persisted.
+    if (topic === 'frigate/stats') {
+      try {
+        const stats = JSON.parse(raw) as { cameras?: Record<string, unknown> };
+        if (stats.cameras) for (const name of Object.keys(stats.cameras)) this.touch(name);
+      } catch {
+        /* malformed stats never break ingest */
+      }
+      return { ephemeral: true }; // → Health service, never persisted.
+    }
     const remoteStats = topic.match(/^frigate-remote\/([^/]+)\/stats$/);
     if (remoteStats) return { ephemeral: true, node: remoteStats[1] };
     const remote = topic.match(/^frigate-remote\/([^/]+)\/events$/);
@@ -84,9 +102,13 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
       const frigateZones = after.current_zones ?? after.entered_zones ?? msg.zones ?? [];
       const box = after.box ?? msg.box;
       const seen = await this.events.findByFrigateId(frigateId);
-      if (seen) return { durable: true, event: seen, duplicate: true };
+      if (seen) {
+        this.touch(cameraKey);
+        return { durable: true, event: seen, duplicate: true };
+      }
       // FR-EIS-03: persist BEFORE any downstream enqueue.
       const cameraId = await this.cameras.findOrCreatePlaceholder(cameraKey);
+      this.touch(cameraKey);
       const persisted = await this.events.ingest({
         eventId: frigateId,
         cameraId,

@@ -1,6 +1,10 @@
-import { Controller, Get, Injectable, Logger, Module } from '@nestjs/common';
+import { Controller, Get, Inject, Injectable, Logger, Module, Optional } from '@nestjs/common';
 import { execFile } from 'child_process';
 import * as os from 'os';
+import { PRISMA } from '../db/db.module';
+import type { Prisma } from '../db/db.module';
+import { DbModule } from '../db/db.module';
+import { presenceSnapshot } from '../common/presence';
 import { NoSite } from '../tenant/tenant.module';
 
 export type HardwareProfile = 'development' | 'budget' | 'recommended' | 'performance';
@@ -26,6 +30,30 @@ function dfUsePercent(path: string): Promise<number> {
 @Injectable()
 export class HealthService {
   private readonly log = new Logger(HealthService.name);
+
+  constructor(@Optional() @Inject(PRISMA) private readonly prisma: Prisma) {}
+
+  /** Per-camera presence (06-api-spec §1.1): online means Frigate traffic
+   *  within the window; streamConfigured means onboarding supplied a URL. */
+  async cameras(): Promise<Array<{ id: string; name: string; online: boolean; lastSeen: string | null; streamConfigured: boolean }>> {
+    const seen = presenceSnapshot();
+    const windowMs = Number(process.env.PRESENCE_WINDOW_MS ?? 300_000);
+    const now = Date.now();
+    const match = (c: { frigateId: string }) => {
+      for (const [key, at] of Object.entries(seen)) {
+        if (key === c.frigateId || key.endsWith(`/${c.frigateId}`)) return at;
+      }
+      return null;
+    };
+    if (this.prisma) {
+      const rows = await this.prisma.camera.findMany();
+      return rows.map((c) => {
+        const at = match(c);
+        return { id: c.id, name: c.name, online: at !== null && now - new Date(at).getTime() < windowMs, lastSeen: at, streamConfigured: !!c.rtspUrl };
+      });
+    }
+    return [];
+  }
   profile(): { profile: HardwareProfile; features: Record<string, boolean> } {
     const pinned = (process.env.HARDWARE_PROFILE ?? 'auto').toLowerCase();
     // FR-HOS-03: auto-detect at startup; pin via HARDWARE_PROFILE for troubleshooting.
@@ -56,6 +84,7 @@ export class HealthService {
       memoryPercent: Math.round((1 - os.freemem() / os.totalmem()) * 100),
       diskPercent: await dfUsePercent(process.env.SNAPSHOT_DIR ?? '/data/snapshots').catch(() => 0),
       aiStatus: 'ok',
+      cameras: await this.cameras().catch(() => []),
       ...this.profile(),
     };
   }
@@ -69,5 +98,5 @@ export class HealthController {
   @Get('hardware-profile') @NoSite() hardwareProfile() { return this.health.profile(); }
 }
 
-@Module({ controllers: [HealthController], providers: [HealthService], exports: [HealthService] })
+@Module({ imports: [DbModule], controllers: [HealthController], providers: [HealthService], exports: [HealthService] })
 export class HealthModule {}

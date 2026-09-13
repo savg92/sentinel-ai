@@ -1,4 +1,6 @@
 import { parseDfUsePercent } from './health.module';
+import { clearPresence, touchPresence } from '../common/presence';
+import { HealthService } from './health.module';
 
 describe('parseDfUsePercent', () => {
   it('reads the Use% column of POSIX df output', () => {
@@ -9,5 +11,25 @@ describe('parseDfUsePercent', () => {
     expect(parseDfUsePercent('')).toBe(0);
     expect(parseDfUsePercent('header only')).toBe(0);
     expect(parseDfUsePercent('a b c d e f\nx y z w na mnt')).toBe(0);
+  });
+});
+
+describe('camera presence', () => {
+  it('marks cameras online only on recent traffic', async () => {
+    clearPresence();
+    const prisma = {
+      camera: {
+        findMany: async () => [
+          { id: 'c1', name: 'porch', frigateId: 'porch', rtspUrl: 'rtsp://x' },
+          { id: 'c2', name: 'quiet', frigateId: 'quiet', rtspUrl: null },
+        ],
+      },
+    };
+    touchPresence('porch');
+    const svc = new HealthService(prisma as never);
+    const cams = await svc.cameras();
+    expect(cams.find((c) => c.id === 'c1')).toMatchObject({ online: true, streamConfigured: true });
+    expect(cams.find((c) => c.id === 'c2')).toMatchObject({ online: false, streamConfigured: false, lastSeen: null });
+    clearPresence();
   });
 });

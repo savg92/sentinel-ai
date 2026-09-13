@@ -12,6 +12,8 @@ import type { Prisma } from '../db/db.module';
 import { DbModule } from '../db/db.module';
 import { readSecret } from '../common/secrets';
 import { publishSite } from '../common/mqtt-pub';
+import { EventsModule } from '../events/events.module';
+import { EventsService } from '../events/events.service';
 import { RealtimeGateway } from '../realtime/realtime.module';
 import { RealtimeModule } from '../realtime/realtime.module';
 import { SiteId } from '../tenant/site-id';
@@ -45,6 +47,7 @@ export class FacesService {
   constructor(
     @Optional() @Inject(PRISMA) private readonly prisma: Prisma,
     @Optional() private readonly gateway?: RealtimeGateway,
+    @Optional() private readonly events?: EventsService,
   ) {}
 
   private async emitRecognition(row: { id: string; eventId: string; profileId: string | null; similarity: number | null; status: string }) {
@@ -226,7 +229,9 @@ export class FacesService {
       const row = await prisma.faceRecognition.create({
         data: { eventId: eid, profileId: match.profile_id, similarity: match.similarity, snapshotPath },
       });
+      const profile = await prisma.faceProfile.findUnique({ where: { id: match.profile_id } });
       await this.updateVisitorHistory(match.profile_id);
+      if (profile) await this.events?.applyIdentityTier(eid, profile.identityTier).catch(() => null);
       void this.emitRecognition({ id: row.id, eventId: eid, profileId: match.profile_id, similarity: match.similarity, status: 'assigned' });
       return { status: 'assigned', recognitionId: row.id, profileId: match.profile_id, similarity: match.similarity };
     }
@@ -276,6 +281,8 @@ export class FacesService {
     try {
       const row = await prisma.faceRecognition.update({ where: { id: recognitionId }, data: { profileId } });
       await this.updateVisitorHistory(profileId);
+      const profile = await prisma.faceProfile.findUnique({ where: { id: profileId } });
+      if (profile) await this.events?.applyIdentityTier(row.eventId, profile.identityTier).catch(() => null);
       void this.emitRecognition({ id: row.id, eventId: row.eventId, profileId, similarity: row.similarity, status: 'assigned' });
       return row;
     } catch {
@@ -410,5 +417,5 @@ export class FacesController {
   }
 }
 
-@Module({ imports: [DbModule, AuditModule, RealtimeModule], controllers: [FacesController], providers: [FacesService], exports: [FacesService] })
+@Module({ imports: [DbModule, AuditModule, RealtimeModule, EventsModule], controllers: [FacesController], providers: [FacesService], exports: [FacesService] })
 export class FacesModule {}

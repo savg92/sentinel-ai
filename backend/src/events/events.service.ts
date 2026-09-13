@@ -53,6 +53,16 @@ export interface EventFilters {
   siteId?: string;
 }
 
+/** Mirrors ai-service IDENTITY_FACTORS (scoring.py): rescoring is exact, no inference call needed. */
+export const IDENTITY_FACTORS: Record<string, number> = { family: 0.1, friend: 0.4, service: 0.4, visitor: 0.4, unknown: 1.0 };
+
+export function rescoreBreakdown(breakdown: Record<string, number>, tier: string): { score: number; breakdown: Record<string, number> } {
+  const oldF = breakdown['F_identity'] ?? 1.0;
+  const newF = IDENTITY_FACTORS[tier] ?? 1.0;
+  const raw = ((breakdown['raw'] ?? 0) / (oldF || 1)) * newF;
+  return { score: Math.min(100, Math.max(0, Math.round(raw))), breakdown: { ...breakdown, F_identity: newF, raw } };
+}
+
 @Injectable()
 export class EventsService {
   private readonly memory = new Map<string, SentinelEvent>();
@@ -178,6 +188,15 @@ export class EventsService {
         });
       }
     }
+  }
+
+  /** Re-score an event after face assignment (FR-FRS-04 → threat update). */
+  async applyIdentityTier(eventId: string, tier: string): Promise<SentinelEvent | null> {
+    const evt = await this.get(eventId);
+    if (!evt?.threatScoreBreakdown) return evt;
+    const { score, breakdown } = rescoreBreakdown(evt.threatScoreBreakdown, tier);
+    await this.updateThreat(eventId, score, breakdown);
+    return this.get(eventId);
   }
 
   async bookmark(id: string, note?: string, siteId?: string): Promise<{ eventId: string; bookmarked: boolean; note?: string }> {
