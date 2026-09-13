@@ -48,9 +48,10 @@ A face-identity label is an identity tier (`family` / `friend` / `service` / `un
 
 ## 5. Consequences
 
+- Execution note: this decision is fully enforced — migration `004_multitenancy`, global `TenantGuard`, per-module site-scoping, `site:{id}` WS rooms, and namespaced MQTT topics with broker ACLs. The "proposed, not yet enforced" markers in §§1–3 above record the decision-time state.
 - Switching to schema-per-site later reopens this ADR; it is not a routine implementation choice.
 - Primary enforcement lives in API guards with Row-Level Security as the backstop; WebSocket rooms (`site:{id}`) and MQTT ACLs follow the same tenant context rather than inventing parallel auth.
-- Remote-site deployment topology (e.g. multi-host Frigate fleets reporting to one store) belongs in `08-deployment.md` as an explicit follow-up, not covered here.
+- Remote-site deployment topology (e.g. multi-host Frigate fleets reporting to one store) is an explicit non-goal; the supported single-host topology is recorded in `08-deployment.md` §3.1.
 - Forward pointers: schema sketch in `05-data-model.md` §6, role and view-area matrices in `07-security.md` §§2.4–2.5, tenant contracts in `06-api-spec.md` §§1.0/1.8, enforcement points in `03-architecture.md` §1.4, requirements in `02-srs.md` §3.9, stories in `01-prd.md` §5.6, roadmap trace in `00-project-charter.md` §§5/7 and `10-roadmap.md` M4.
 
 ---

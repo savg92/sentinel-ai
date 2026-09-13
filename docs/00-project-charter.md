@@ -77,9 +77,9 @@ Full architectural rationale is captured in the ADRs (see §7) and `03-architect
 
 ## 5. Security & Compliance Posture
 
-- Authentication via JWT with refresh tokens; MFA planned for a later milestone.
+- Authentication via JWT with refresh tokens; MFA (TOTP, `07-security.md` §2.6) enforced for enrolled users.
 - Passwords hashed with Argon2id.
-- Role-based access control (RBAC) targeted for Milestone 4.
+- Role-based access control (RBAC) shipped in Milestone 4 (`07-security.md` §§2.4–2.5).
 - Multi-site RBAC multitenancy landed in M4 (see ADR-009; pre-M4 deployments run single-admin).
 - Secrets managed via environment variables and Docker Secrets, with Vault integration as a future option.
 - Audit logging enabled from the outset.

@@ -11,9 +11,9 @@
 Sentinel AI today has no machine-operable surface beyond the REST/WebSocket/MQTT contracts in `06-api-spec.md` §§1–3: there is no CLI binary and zero CLI/MCP mentions anywhere in the repo. Two consumers need one:
 
 - **Human operators** need an operable command line for day-2 work (checking health, estimating storage, querying audit, managing cameras/zones/rules/channels/faces) without hand-crafting `curl` against JWT-authenticated endpoints.
-- **Agents** (coding assistants, automation runtimes) need a machine-readable tool interface with stable names, typed inputs, and JSON output — the REST contracts exist on paper but no live API exists yet to build or test an implementation against.
+- **Agents** (coding assistants, automation runtimes) need a machine-readable tool interface with stable names, typed inputs, and JSON output — at decision time the REST contracts existed on paper with no implementation to build against; the `cli/` stdio server now serves exactly that role.
 
-The constraint is the same one that shaped ADR-009: the repo is 100% docs with no backend code, so anything specified now is M4-proposed until enforced. The decision needed is which surface(s) to spec, under what transport and auth model, so a future implementer has exact command names, flags, tool names, and contract rows with zero judgment calls.
+The constraint is the same one that shaped ADR-009: at decision time the repo was docs-only, so the surfaces were specified M4-proposed until enforcement. That enforcement has since landed as `cli/` (operator binary plus stdio MCP mirror) against the live `/api/v1` contracts.
 
 Terminology guard for this ADR and all follow-up docs: a user security role is an RBAC role (`Owner` / `Site-Admin` / `Operator` / `Viewer`, per `07-security.md` §2.4).
 A face-identity label is an identity tier (`family` / `friend` / `service` / `unknown`, per `05-data-model.md` §3.4): it tunes threat scoring and is never a login role.
@@ -26,13 +26,13 @@ A face-identity label is an identity tier (`family` / `friend` / `service` / `un
 - **B. MCP-only — rejected.** Rejected: agents would get their tool interface, but human operators would lose an operable surface and fall back to hand-rolled `curl` against the REST endpoints. Day-2 ops (health checks, storage estimates, audit queries) deserve a first-class binary, not shell one-liners.
 - **C. CLI-only without MCP — rejected.** Rejected: symmetric to B — operators would be served, but agents would get no tool interface and would have to shell out to the CLI and parse stdout, losing typed inputs, structured errors (`site_forbidden`), and the confirm-gate semantics a tool schema can enforce.
 - **D. HTTP MCP transport now — rejected / deferred.** Rejected for now: stdio is the agent-local standard (the model host spawns the server as a subprocess — no ports, no TLS, no extra auth layer), and Sentinel AI is local-first, so the agent and the server are on the same machine. An HTTP/SSE transport is a future follow-up for remote-agent topologies, not part of this decision.
-- **E. Implement code now — rejected.** Rejected: no live API exists to build or test against — the REST contracts themselves are still M4-proposed in places (`06-api-spec.md` §§1.0/1.8). Writing a CLI/MCP implementation today would mean testing against mocks of a spec, producing an executable artifact with no backend to talk to. Spec-first extends the repo's own pattern (as the multitenancy work did) and gives a future implementer exact names with zero judgment calls.
+- **E. Implement code at decision time — rejected (later executed).** Rejected then because no live API existed to build or test against; spec-first gave the future implementer exact names with zero judgment calls. Executed since as `cli/` with no contract changes required.
 
 ---
 
 ## 3. Decision Outcome
 
-**Chosen strategy**: spec both surfaces now (option A), everything M4-proposed, no code.
+**Chosen strategy**: spec both surfaces (option A), then enforce — executed as `cli/` with no contract changes. The "M4-proposed, no code" phrasing in §§1–2 records the decision-time state.
 
 - **Binary**: `sentinel`. Global flags `--site <site-id>` (maps `X-Site-ID` / the `site:{id}` claim), `--format <json|table>` default `json`, `--token` overriding the `SENTINEL_TOKEN` env var that holds a JWT access token per `07-security.md` §2.2.
 - **MCP transport**: stdio only. Every tool takes a required `site_id`, returns `site_forbidden` structs on cross-scope calls, and every write tool takes a required `confirm: true`. HTTP transport is explicitly deferred per §2 option D.
@@ -46,8 +46,8 @@ An RBAC role governs login capabilities and is never a face-identity tier.
 
 ## 4. Negatives / Accepted Risks
 
-- **Spec may drift from a future implementation**: the CLI flags, MCP tool names, and contract rows are written against proposed REST contracts (`06-api-spec.md` §§1.0/1.8 are themselves M4-proposed). If the REST surface changes before implementation, §§2–6 of `11-agent-interface.md` must be revised in lockstep. Mitigated by the §6 contract-mapping table (every command/tool row names its endpoint) and the final link/matrix consistency pass in the authoring plan.
-- **No executable artifact for agents today**: until Milestone 4 implements it, agents cannot actually call these tools — the spec is a promise, not a capability. This is intentional (option E was rejected for cause), but it means agent workflows built against these names must wait for the implementation milestone.
+- **Spec drift risk (contained)**: the CLI flags, MCP tool names, and contract rows were written against the REST contracts; if the REST surface changes, §§2–6 of `11-agent-interface.md` must be revised in lockstep with `cli/`. Guarded by the §6 contract-mapping table (every command/tool row names its endpoint).
+- **No executable artifact at decision time (resolved)**: agents can now call these tools — `cli/` ships the binary and the stdio server against the live API.
 
 ---
 

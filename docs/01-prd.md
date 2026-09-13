@@ -91,20 +91,17 @@ Enforced (see ADR-009; RBAC roles per `07-security.md` §2.4).
 
 ---
 
-## 6. Out of Scope for Current Roadmap (Milestone 4+)
+## 6. Out of Scope (Non-Goals)
 
-The following are acknowledged product needs but are explicitly deferred to Milestone 4 ("Platform") and should not be assumed available in earlier releases:
-- Multi-site management (monitoring more than one physical location from one instance) — M4 scope: see §5.6 + ADR-009 (deferred until Milestone 4).
-- Role-based access control (RBAC) and multi-user permissions — M4 scope: see §5.6 + ADR-009 (deferred until Milestone 4).
-- Multi-factor authentication (MFA).
-- Plugin system and public API for third-party integrations.
-- Additional notification channels beyond Telegram/Email/Push (SMS, Discord, Slack, MQTT, Home Assistant, generic Webhooks).
-- Doorbell, PTZ, and thermal camera support.
+The following shipped as part of Milestone 4 and are no longer deferred: multi-site management (§5.6 + ADR-009), RBAC and multi-user permissions (§5.6 + ADR-009), multi-factor authentication (`07-security.md` §2.6), plugin system (`ChannelPlugin` registry, ADR-012) over the versioned `/api/v1` public API, and all notification channels (Telegram/Email/Push/SMS/Discord/Slack/MQTT/Webhooks) plus the Home Assistant integration.
+
+Explicitly out of scope — supported camera inputs end at RTSP/ONVIF/USB/smartphone streams, with no commitment to dedicated hardware protocols:
+- Doorbell, PTZ, and thermal camera support (no protocol drivers ship; contributions welcome via the plugin SDK pattern).
 
 ---
 
-## 7. Future Notification Channels
+## 7. Notification Channels (All Shipped)
 
 Current (in scope, US-07): Telegram, Email, Push notifications.
 
-Future (out of scope until Milestone 4+): SMS, Discord, Slack, MQTT, Home Assistant, generic Webhooks.
+Shipped in Milestone 4: SMS, Discord, Slack, MQTT, Home Assistant, generic Webhooks.

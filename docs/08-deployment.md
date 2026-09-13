@@ -37,7 +37,7 @@ services:
       - "traefik.http.middlewares.traefik-auth.basicauth.usersfile=/etc/traefik/dynamic/traefik-users.htpasswd"
 
   postgres:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:pg18
     container_name: sentinel_postgres
     environment:
       POSTGRES_DB: sentinel_ai
@@ -71,8 +71,9 @@ services:
     image: eclipse-mosquitto:2.0
     container_name: sentinel_mosquitto
     volumes:
-      - ./config/mosquitto.conf:/mosquitto/config/mosquitto.conf # must enable password_file auth; anonymous access disabled
-      - ./config/mosquitto_passwd:/mosquitto/config/mosquitto_passwd:ro
+      - ./config/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf # password_file + acl_file auth; anonymous access disabled
+      - ./config/mosquitto/passwd:/mosquitto/config/mosquitto_passwd:ro
+      - ./config/mosquitto/acl.conf:/mosquitto/config/acl.conf:ro
       - mosquitto_data:/mosquitto/data
     # Not published to the host: only Frigate and Sentinel services need it,
     # and both reach it over the internal Docker network.
@@ -201,21 +202,26 @@ secrets:
 Per `07-security.md` §3, no credential is ever hardcoded in the compose file or committed to source control. All secrets are generated at first setup and referenced via `_FILE`-suffixed environment variables that the backend reads at startup, consistent with the Docker Secrets pattern already used for `db_password`.
 
 ```bash
-mkdir -p secrets
-openssl rand -base64 32 > secrets/db_password.txt
-openssl rand -base64 32 > secrets/redis_password.txt
-echo "postgres://sentinel:$(cat secrets/db_password.txt)@postgres:5432/sentinel_ai" > secrets/database_url.txt
-echo "redis://:$(cat secrets/redis_password.txt)@redis:6379" > secrets/redis_url.txt
-echo "mqtt://sentinel:$(openssl rand -base64 24)@mosquitto:1883" > secrets/mqtt_url.txt
-openssl genrsa -out secrets/jwt_private_key.pem 2048
-openssl rsa -in secrets/jwt_private_key.pem -pubout -out secrets/jwt_public_key.pem
+./scripts/generate-secrets.sh
+# Creates secrets/* (DB, Redis, MQTT service account, JWT keypair) and
+# config/mosquitto/passwd (service account, via mosquitto_passwd when
+# mosquitto-clients is installed — otherwise the script prints the exact
+# fallback command). Per-site edge credentials afterwards:
+# ./scripts/mqtt-add-site-user.sh <site-id>
 # Telegram/SMTP credentials are populated manually by the user during onboarding,
 # since they're optional per FR-NFS-04 (notifications never gate core functionality).
-touch secrets/telegram_bot_token.txt secrets/smtp_credentials.txt
-chmod 600 secrets/*
 ```
 
+
 Non-secret, environment-varying configuration (hostnames, ports, hardware profile override) belongs in a `.env` file at the repo root, not in secrets — see `.env.example` for the full list.
+
+### 3.1 Deployment topology (single host)
+
+The supported topology is one host running the full Compose stack: every service on the internal Docker network, multi-tenancy expressed as logical sites (`site_id`), never as extra hosts. Multi-host Frigate fleets reporting to one store are an explicit non-goal — the single-host design is what keeps the system operable by one maintainer with no VPN, relay, or cross-host secret distribution.
+
+### 3.2 MQTT credentials and ACLs
+
+The broker enforces `config/mosquitto/acl.conf`: anonymous access off, the `sentinel` service account holds `sentinel/#` plus `frigate/#` read, and each per-site edge credential (broker username equals the site id) is confined by pattern to `sentinel/<site-id>/#`. Backend publishers resolve the owning site server-side and publish on its namespace (`06-api-spec.md` §3).
 
 ---
 

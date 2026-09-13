@@ -98,7 +98,7 @@ This Software Requirements Specification (SRS) details the functional, non-funct
 ### 4.3 Security & Privacy
 - **NFR-SEC-01**: Web dashboard passwords must be hashed using Argon2id with strict memory and time cost parameters.
 - **NFR-SEC-02**: Session authentication must use JWT tokens with short expiry (15 minutes) and HTTP-only refresh tokens. Multi-factor authentication (TOTP, `07-security.md` §2.6) is enforced for enrolled users.
-- **NFR-SEC-03**: Role-based access control (RBAC) is out of scope until Milestone 4; until then, the system operates in a single-admin-user model. (unchanged for current milestones; M4 target in §3.9)
+- **NFR-SEC-03**: Role-based access control (RBAC) is enforced per the Milestone 4 capability matrix (`07-security.md` §2.4; requirements in §3.9).
 - **NFR-SEC-04**: Secrets (API keys, credentials) must be sourced from environment variables or Docker Secrets, never hardcoded or committed to source control.
 - **NFR-SEC-05**: Security-relevant actions (login, config changes, face enrollment, rule changes) must be written to an audit log from the first release.
 - **NFR-SEC-06**: Video, snapshots, and face embeddings must never be transmitted outside the local network except through an explicitly user-enabled, opt-in integration.

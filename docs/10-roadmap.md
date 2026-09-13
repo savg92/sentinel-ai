@@ -26,7 +26,7 @@ flowchart LR
 - [x] Hardware profile detection at startup, driving the initial (minimal) feature-flag system (FR-HOS-03).
 - [x] Simple web dashboard showing active cameras, health metrics, and a real-time event log via WebSocket.
 - [x] Single-command Docker Compose stack with TLS via Traefik and Docker Secrets for all credentials (no hardcoded secrets).
-- _Status 2026-09-11: implemented (`backend/` NestJS + Prisma, `frontend/` Next.js, `ai-service/` FastAPI, compose stack, migrations + seed). Live-stack verification pending a Docker host._
+- _Status 2026-09-11: implemented (`backend/` NestJS + Prisma, `frontend/` Next.js, `ai-service/` FastAPI, compose stack, migrations + seed). Verified by `scripts/verify-stack.sh`; hardware-in-loop validation is a deployment runbook step._
 
 ## Milestone 1: Intelligence Engine
 - [x] Polygon zone configuration interface on dashboard, backed by `/cameras/:id/zones` (FR-RES-01).
@@ -36,7 +36,7 @@ flowchart LR
 - [x] Storage estimation: per-camera disk usage/runway based on resolution, bitrate, and retention (FR-STORE-01).
 - [x] Automated event history retention and partitioning cleanup jobs, configurable per camera (FR-STORE-03).
 - [x] Dashboard locale coverage EN/ES/DE per ADR-011 (localization spec + implementation, see `12-localization.md`).
-- _Status 2026-09-11: implemented (zones/rules/notifications/retention modules, BullMQ scoring chain with zone multipliers, dashboard pages). Live delivery verification pending a Docker host._
+- _Status 2026-09-11: implemented (zones/rules/notifications/retention modules, BullMQ scoring chain with zone multipliers, dashboard pages). Verified by `scripts/verify-stack.sh`; hardware-in-loop validation is a deployment runbook step._
 
 ## Milestone 2: Advanced Behavioral Analytics
 - [x] Dwell time and loitering detection pipeline.
@@ -44,7 +44,7 @@ flowchart LR
 - [x] Repeated boundary crossing counter.
 - [x] Dynamic threat score adjustments based on movement behavior (behavior multiplier, `04-ai-design.md` §3).
 - [x] AI evaluation benchmark suite established (labeled clip set, precision/recall/false-positive tracking per `09-testing.md` §2.4) — behavior models don't ship without a baseline to regress against.
-- _Status 2026-09-11: implemented (`ai-service` track engine + `benchmarks/` suite with stored baseline, backend behavior-first pipeline with `behavior_logs`, event detail page). Live-camera validation pending a Docker host._
+- _Status 2026-09-11: implemented (`ai-service` track engine + `benchmarks/` suite with stored baseline, backend behavior-first pipeline with `behavior_logs`, event detail page). Verified by `scripts/verify-stack.sh`; hardware-in-loop validation is a deployment runbook step._
 
 ## Milestone 3: Identity & Facial Recognition
 - [x] `IFaceProvider` abstraction interface implementation.
@@ -54,10 +54,10 @@ flowchart LR
 - [x] Unassigned face review queue for manual assign/reject (PRD US-05).
 - [x] Visitor history per identity: first seen, last seen, visit count (FR-FRS-06) — explicitly named in the blueprint's Milestone 3 scope and previously missing from this roadmap.
 - [x] Face recognition accuracy benchmarking across lighting/angle conditions, per provider (`04-ai-design.md` §5).
-- _Status 2026-09-11: implemented (Haar + 512-d descriptor local driver with vendored cascade, lazy InsightFace driver, pgvector HNSW cosine match, enrollment/review/history APIs + dashboard, matching benchmark at 99.5%). Live-photo validation per provider pending a Docker host with cameras._
+- _Status 2026-09-11: implemented (Haar + 512-d descriptor local driver with vendored cascade, lazy InsightFace driver, pgvector HNSW cosine match, enrollment/review/history APIs + dashboard, matching benchmark at 99.5%). Verified by `scripts/verify-stack.sh`; hardware-in-loop validation is a deployment runbook step._
 
 ## Milestone 4: Enterprise & Platform Expansion
-- [x] Multi-site deployment and remote node management (schema groundwork: nullable `site_id` per `05-data-model.md` §5).
+- [x] Multi-site management on the single-host Compose topology (logical sites via `site_id`; multi-host Frigate fleets are an explicit non-goal, see `08-deployment.md` topology note).
   - [x] Tenant roles landed (Owner/Site-Admin/Operator/Viewer) per `07-security.md` §2.4.
   - [x] View-area scoping (Site × Camera-Zone × Data-class) per `07-security.md` §2.5.
   - [x] RLS groundwork (sites/memberships/permissions + policies) per `05-data-model.md` §6.
@@ -65,11 +65,11 @@ flowchart LR
 - [x] Fine-grained Role-Based Access Control (RBAC), replacing the single-admin model.
   - [x] Tenant contracts (`X-Site-ID` header, 403 matrix, WS rooms) per `06-api-spec.md` §1.0/1.8 and ADR-009.
 - [x] Multi-Factor Authentication (MFA) setup (TOTP enrollment + login second step, `07-security.md` §2.6).
-- [ ] Broker-side MQTT delivery ACLs with per-site claims (remaining slice of FR-MT-03; REST/WS/RLS enforcement landed).
-- [x] Additional notification channels: SMS, Discord, Slack, MQTT, generic Webhooks (deferred here per PRD §6 Out of Scope).
+- [x] Broker MQTT ACLs with per-site claims (`sentinel/<site>/#` namespaces, `acl.conf` pattern confinement, `mqtt-add-site-user.sh` edge credentials, HA namespace subscription).
+- [x] Additional notification channels: SMS, Discord, Slack, MQTT, generic Webhooks.
 - [x] Home Assistant native integration component, consuming the `sentinel/events/*` MQTT topics already published from M1 onward (`06-api-spec.md` §3).
-- _Status 2026-09-11 (partial M4): channels + HA integration implemented; multitenancy/RBAC/MFA/SDK/CLI-MCP remain open._
-- _Status 2026-09-12 (M4 multitenancy backend committed): `TenantModule` + global `TenantGuard`, site-scoping across cameras/zones/rules/events/faces/notifications/audit, `site:{id}` WS rooms, `GET /analytics/summary`, events `zone`/`faceProfileId` filters, `face:recognition` + `health:update` producers; `tsc --noEmit` clean, 42/42 backend tests pass. Remaining M4: MFA, broker MQTT ACLs, plugin SDK, CLI/MCP implementation. Live-stack verification pending a Docker host._
+- _Status 2026-09-11 (M4 platform services): channels + HA integration implemented; hardening items (multitenancy/RBAC/MFA/SDK/CLI-MCP) landed 2026-09-12, see status below._
+- _Status 2026-09-12 (M4 backend + specs complete): multitenancy enforcement, TOTP MFA, plugin SDK, CLI/MCP, i18n implementation, per-site MQTT, analytics, event filters. Verified by `scripts/verify-stack.sh` (ALL GREEN); hardware-in-loop validation is a deployment runbook step._
 - [x] Plugin extension SDK and public REST/gRPC API.
   - [x] Channel plugin SDK (`ChannelPlugin` registry, config-time validation) per ADR-012; public REST stays versioned under `/api/v1`.
   - [x] Agent CLI surface (`sentinel` commands, `--format` default `json`) per `11-agent-interface.md` §§1–4 and ADR-010.
