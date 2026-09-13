@@ -6,6 +6,7 @@ import { AuditModule } from '../audit/audit.module';
 import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
 import { DbModule } from '../db/db.module';
+import { isUuid } from '../common/uuid';
 import { SiteId } from '../tenant/site-id';
 import { RequireCapability, siteForbidden } from '../tenant/tenant.module';
 
@@ -50,6 +51,7 @@ export class ZonesService {
   }
 
   private async zoneCamera(zoneId: string): Promise<string | null> {
+    if (!isUuid(zoneId)) return null;
     if (this.prisma) {
       const zone = await this.prisma.zone.findUnique({ where: { id: zoneId } });
       if (!zone) return null;
@@ -63,6 +65,7 @@ export class ZonesService {
   }
 
   async forCamera(cameraId: string, siteId?: string): Promise<Zone[]> {
+    if (!isUuid(cameraId)) return [];
     this.checkSite(await this.cameraSite(cameraId), siteId);
     if (!this.prisma) return [...this.memory.values()].filter((z) => z.cameraId === cameraId);
     return (await this.prisma.zone.findMany({ where: { cameraId } })).map(toZone);

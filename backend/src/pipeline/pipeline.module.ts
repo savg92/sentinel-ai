@@ -90,6 +90,11 @@ export class PipelineWorkerService implements OnModuleInit, OnModuleDestroy {
   }
 
   async score(data: ScoreJob): Promise<void> {
+    const siteId = await this.tenants.siteForCamera(data.cameraId).catch(() => null);
+    return this.tenants.transact(siteId, () => this.scoreInner(data));
+  }
+
+  private async scoreInner(data: ScoreJob): Promise<void> {
     const evt = await this.events.get(data.eventId);
     if (!evt) {
       this.log.warn(`score: event ${data.eventId} not found`);

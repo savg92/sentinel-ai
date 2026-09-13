@@ -1,6 +1,6 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { correlationMiddleware } from './common/correlation';
 import { RedisThrottlerStorage, ThrottlerStorageModule } from './common/throttle-redis';
 import { AnalyticsModule } from './analytics/analytics.module';
@@ -18,7 +18,7 @@ import { RealtimeModule } from './realtime/realtime.module';
 import { RetentionModule } from './retention/retention.module';
 import { RulesModule } from './rules/rules.module';
 import { TenantModule } from './tenant/tenant.module';
-import { TenantGuard } from './tenant/tenant.module';
+import { TenantGuard, TenantInterceptor } from './tenant/tenant.module';
 import { UsersModule } from './users/users.module';
 import { ZonesModule } from './zones/zones.module';
 import { AuditModule } from './audit/audit.module';
@@ -53,6 +53,7 @@ import { AuditModule } from './audit/audit.module';
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: TenantGuard },
+    { provide: APP_INTERCEPTOR, useClass: TenantInterceptor },
   ],
 })
 export class AppModule implements NestModule {

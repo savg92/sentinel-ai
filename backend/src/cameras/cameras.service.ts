@@ -1,6 +1,7 @@
 import { BadRequestException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { Camera as CameraRow } from '@prisma/client';
 import { redactRtsp } from '../common/secrets';
+import { isUuid } from '../common/uuid';
 import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
 import { ptzRequest, type PtzAction } from './onvif-ptz';
@@ -17,6 +18,7 @@ export interface Camera {
   onvifHost?: string | null;
   onvifPort?: number | null;
   onvifUser?: string | null;
+  provisioning?: { ok: boolean; reason: string };
   width?: number | null;
   height?: number | null;
   fps?: number | null;
@@ -99,12 +101,15 @@ export class CamerasService {
     }
     // FR-API-03: provision into Frigate without manual config edits.
     // Best-effort and never fatal: a Frigate outage must not block onboarding.
+    // Frigate 0.18+ enables API auth by default, so headless provisioning
+    // degrades unless the operator shares credentials (08-deployment.md §2).
     const provisioned = await this.provisionFrigate(cam, dto.rtspUrl);
-    if (!provisioned) this.log.warn(`frigate provisioning deferred for camera ${cam.id}`);
-    return { ...cam, rtspUrl: redactRtsp(cam.rtspUrl) };
+    if (!provisioned.ok) this.log.warn(`frigate provisioning deferred for camera ${cam.id}: ${provisioned.reason}`);
+    return { ...cam, rtspUrl: redactRtsp(cam.rtspUrl), provisioning: provisioned };
   }
 
   async update(id: string, dto: Partial<Camera> & { onvifPass?: string | null }, siteId?: string): Promise<Camera | null> {
+    if (!isUuid(id)) return null;
     if (this.prisma) {
       const row = await this.prisma.camera.findUnique({ where: { id } });
       // Cross-site ids are 403 site_forbidden, never 404 masking (06-api-spec §1.0).
@@ -138,6 +143,7 @@ export class CamerasService {
 
   async remove(id: string, siteId?: string): Promise<{ id: string; deleted: boolean }> {
     // Never deletes Frigate recordings — only the Sentinel-side registration.
+    if (!isUuid(id)) return { id, deleted: false };
     if (this.prisma) {
       const row = await this.prisma.camera.findUnique({ where: { id } });
       if (row && siteId && row.siteId && row.siteId !== siteId) siteForbidden();
@@ -152,22 +158,23 @@ export class CamerasService {
 
   /** Resolve a Frigate camera name to a Sentinel camera id, auto-registering
    *  unknown Frigate cameras as placeholders so ingestion never drops events. */
-  async findOrCreatePlaceholder(frigateId: string): Promise<string> {
+  async findOrCreatePlaceholder(frigateId: string, siteId?: string | null): Promise<string> {
     if (this.prisma) {
       const row = await this.prisma.camera.findUnique({ where: { frigateId } });
       if (row) return row.id;
       const created = await this.prisma.camera.create({
-        data: { name: frigateId, frigateId, rtspUrl: null, sourceType: 'auto', retentionDays: 90 },
+        data: { name: frigateId, frigateId, rtspUrl: null, sourceType: 'auto', retentionDays: 90, siteId: siteId ?? null },
       });
       return created.id;
     }
     for (const c of this.memory.values()) if (c.frigateId === frigateId) return c.id;
-    const cam: Camera = { id: `cam_${Date.now()}_${this.memory.size}`, name: frigateId, frigateId, rtspUrl: '', sourceType: 'auto', retentionDays: 90 };
+    const cam: Camera = { id: `cam_${Date.now()}_${this.memory.size}`, name: frigateId, frigateId, rtspUrl: '', sourceType: 'auto', retentionDays: 90, siteId: siteId ?? null };
     this.memory.set(cam.id, cam);
     return cam.id;
   }
 
   async findById(id: string): Promise<Camera | null> {
+    if (!isUuid(id)) return null;
     if (this.prisma) {
       const row = await this.prisma.camera.findUnique({ where: { id } });
       return row ? toCamera(row) : null;
@@ -212,27 +219,28 @@ export class CamerasService {
     return { cameraId: id, retentionDays, bitrateKbps: kbps, bitrateAssumed: assumed, dailyGb: estimateStorageGb(kbps, 1), estimatedGb };
   }
 
-  private async provisionFrigate(cam: Camera, rtspUrl: string): Promise<boolean> {
+  private async provisionFrigate(cam: Camera, rtspUrl: string): Promise<{ ok: boolean; reason: string }> {
     const base = process.env.FRIGATE_URL ?? 'http://frigate:5000';
     try {
       const ctl = new AbortController();
       const t = setTimeout(() => ctl.abort(), 5000);
       try {
-        // Frigate's exact provisioning endpoint varies by version; this is
-        // best-effort — a non-2xx just means an operator confirms in Frigate.
+        // Frigate's exact provisioning endpoint varies by version, and 0.18+
+        // enables API auth by default — both surface here as a deferral, never
+        // an onboarding failure.
         const res = await fetch(`${base}/api/config/camera/${encodeURIComponent(cam.frigateId)}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: cam.frigateId, ffmpeg: { inputs: [{ path: rtspUrl, roles: ['detect'] }] } }),
           signal: ctl.signal,
         });
-        return res.ok;
+        if (res.ok) return { ok: true, reason: 'provisioned' };
+        return { ok: false, reason: `frigate ${res.status} (see 08-deployment.md §2 for API-auth setup)` };
       } finally {
         clearTimeout(t);
       }
     } catch (err) {
-      this.log.warn(`frigate provision failed for ${cam.frigateId}: ${(err as Error).message}`);
-      return false;
+      return { ok: false, reason: `frigate unreachable: ${(err as Error).message}` };
     }
   }
 }

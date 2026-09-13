@@ -24,12 +24,15 @@ describe('camera presence', () => {
           { id: 'c2', name: 'quiet', frigateId: 'quiet', rtspUrl: null },
         ],
       },
+      persistedEvent: {
+        groupBy: async () => [{ cameraId: 'c2', _max: { startTime: new Date('2026-01-01T00:00:00Z') } }],
+      },
     };
     touchPresence('porch');
     const svc = new HealthService(prisma as never);
     const cams = await svc.cameras();
     expect(cams.find((c) => c.id === 'c1')).toMatchObject({ online: true, streamConfigured: true });
-    expect(cams.find((c) => c.id === 'c2')).toMatchObject({ online: false, streamConfigured: false, lastSeen: null });
+    expect(cams.find((c) => c.id === 'c2')).toMatchObject({ online: false, streamConfigured: false, lastSeen: '2026-01-01T00:00:00.000Z' });
     clearPresence();
   });
 });

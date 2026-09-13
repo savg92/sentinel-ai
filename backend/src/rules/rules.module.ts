@@ -6,6 +6,7 @@ import { AuditModule } from '../audit/audit.module';
 import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
 import { DbModule } from '../db/db.module';
+import { isUuid } from '../common/uuid';
 import { SiteId } from '../tenant/site-id';
 import { RequireCapability, siteForbidden } from '../tenant/tenant.module';
 import type { RuleLike } from './rule-eval';
@@ -76,7 +77,7 @@ export class RulesService {
   }
 
   private async checkSite(id: string, siteId?: string): Promise<void> {
-    if (!siteId) return;
+    if (!siteId || !isUuid(id)) return;
     if (this.prisma) {
       const row = await this.prisma.rule.findUnique({ where: { id } });
       if (row && row.siteId && row.siteId !== siteId) siteForbidden();

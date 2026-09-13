@@ -1,7 +1,8 @@
 import { Controller, Get, Inject, Injectable, Logger, Module, Optional, Query } from '@nestjs/common';
 import { createHash } from 'crypto';
-import { PRISMA } from '../db/db.module';
+import { PRISMA, PRISMA_SYSTEM } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
+import { DbModule } from '../db/db.module';
 import { SiteId } from '../tenant/site-id';
 
 /** Tamper-evidence chain: sha256 over the previous hash plus the canonical row. */
@@ -19,7 +20,10 @@ export class AuditService {
   private tail: Promise<string | null> = Promise.resolve(null);
   private booted = false;
 
-  constructor(@Optional() @Inject(PRISMA) private readonly prisma: Prisma) {}
+  constructor(
+    @Optional() @Inject(PRISMA) private readonly prisma: Prisma,
+    @Optional() @Inject(PRISMA_SYSTEM) private readonly system?: Prisma,
+  ) {}
 
   record(action: string, targetType?: string, userId?: string, siteId?: string) {
     const entry = { action, targetType, userId, siteId, at: new Date().toISOString() };
@@ -75,8 +79,10 @@ export class AuditService {
 
   /** Recompute the whole chain; returns the first break, if any. */
   async verifyChain(): Promise<{ ok: boolean; checked: number; brokenAt?: string }> {
-    if (!this.prisma) return { ok: true, checked: 0 };
-    const rows = await this.prisma.auditEntry.findMany({ orderBy: { createdAt: 'asc' }, take: 100000 });
+    // System-level read: integrity covers every site, so use the owner client.
+    const db = this.system ?? this.prisma;
+    if (!db) return { ok: true, checked: 0 };
+    const rows = await db.auditEntry.findMany({ orderBy: { createdAt: 'asc' }, take: 100000 });
     let prev: string | null = null;
     let checked = 0;
     for (const r of rows) {
@@ -109,5 +115,10 @@ export class AuditController {
   }
 }
 
-@Module({ controllers: [AuditController], providers: [AuditService], exports: [AuditService] })
+@Module({
+  imports: [DbModule],
+  controllers: [AuditController],
+  providers: [AuditService, { provide: 'AUDIT_SERVICE', useExisting: AuditService }],
+  exports: [AuditService, 'AUDIT_SERVICE'],
+})
 export class AuditModule {}

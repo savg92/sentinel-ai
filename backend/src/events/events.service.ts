@@ -4,6 +4,7 @@ import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
 import { publishSite } from '../common/mqtt-pub';
 import { correlationId } from '../common/correlation';
+import { isUuid } from '../common/uuid';
 import { siteForbidden } from '../tenant/tenant.module';
 
 export interface SentinelEvent {
@@ -18,8 +19,7 @@ export interface SentinelEvent {
   hasClip?: boolean;
 }
 
-const toEvent = (e: EventRow): SentinelEvent => ({
-  eventId: e.id,
+const toEvent = (e: EventRow): SentinelEvent => ({  eventId: e.id,
   cameraId: e.cameraId,
   objectType: e.objectType,
   threatScore: e.threatScore,
@@ -57,8 +57,7 @@ export interface EventFilters {
 /** Mirrors ai-service IDENTITY_FACTORS (scoring.py): rescoring is exact, no inference call needed. */
 export const IDENTITY_FACTORS: Record<string, number> = { family: 0.1, friend: 0.4, service: 0.4, visitor: 0.4, unknown: 1.0 };
 
-export function rescoreBreakdown(breakdown: Record<string, number>, tier: string): { score: number; breakdown: Record<string, number> } {
-  const oldF = breakdown['F_identity'] ?? 1.0;
+export function rescoreBreakdown(breakdown: Record<string, number>, tier: string): { score: number; breakdown: Record<string, number> } {  const oldF = breakdown['F_identity'] ?? 1.0;
   const newF = IDENTITY_FACTORS[tier] ?? 1.0;
   const raw = ((breakdown['raw'] ?? 0) / (oldF || 1)) * newF;
   return { score: Math.min(100, Math.max(0, Math.round(raw))), breakdown: { ...breakdown, F_identity: newF, raw } };
@@ -80,8 +79,9 @@ export class EventsService {
     }
     const row = await this.prisma.persistedEvent.create({
       data: {
-        // Frigate MQTT ids are uuids — reuse them; generated `evt_*` ids fall back to gen_random_uuid().
-        ...(e.eventId.startsWith('evt_') ? {} : { id: e.eventId }),
+        // Reuse the Frigate id as the row id only when it is a valid UUID;
+        // anything else falls back to gen_random_uuid() with frigateEventId kept.
+        ...(isUuid(e.eventId) ? { id: e.eventId } : {}),
         frigateEventId: e.eventId,
         cameraId: e.cameraId,
         objectType: e.objectType,
@@ -113,6 +113,7 @@ export class EventsService {
       if (filters.camera && !cameraIds.includes(filters.camera)) return [];
     }
     if (filters.zone) {
+      if (!isUuid(filters.zone)) return [];
       const zone = await this.prisma.zone.findUnique({ where: { id: filters.zone } });
       if (!zone) return [];
       if (filters.siteId) await this.checkSite({ cameraId: zone.cameraId } as SentinelEvent, filters.siteId);
@@ -157,7 +158,9 @@ export class EventsService {
   async get(id: string, siteId?: string): Promise<SentinelEvent | null> {
     const mem = this.memory.get(id);
     if (mem || !this.prisma) return mem ?? null;
-    const row = await this.prisma.persistedEvent.findFirst({ where: { id } });
+    const row = await this.prisma.persistedEvent.findFirst({
+      where: isUuid(id) ? { OR: [{ id }, { frigateEventId: id }] } : { frigateEventId: id },
+    });
     return this.checkSite(row ? toEvent(row) : null, siteId);
   }
 
@@ -181,7 +184,9 @@ export class EventsService {
       mem.threatScoreBreakdown = breakdown;
     }
     if (this.prisma) {
-      const row = await this.prisma.persistedEvent.findFirst({ where: { id: eventId } });
+      const row = await this.prisma.persistedEvent.findFirst({
+        where: isUuid(eventId) ? { OR: [{ id: eventId }, { frigateEventId: eventId }] } : { frigateEventId: eventId },
+      });
       if (row) {
         await this.prisma.persistedEvent.update({
           where: { id_startTime: { id: row.id, startTime: row.startTime } },

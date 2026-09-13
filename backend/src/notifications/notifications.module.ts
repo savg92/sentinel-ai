@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Injectable, Logger, Module, OnModuleDestroy, OnModuleInit, Optional, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Injectable, Logger, Module, OnModuleDestroy, OnModuleInit, Optional, Param, Post, Put, Query, BadRequestException } from '@nestjs/common';
 import { IsBoolean, IsInt, IsObject, IsOptional, Min } from 'class-validator';
 import { Queue, Worker } from 'bullmq';
 import Redis from 'ioredis';
@@ -187,7 +187,7 @@ export class NotificationsService {
 
   async configure(channel: string, dto: { enabled?: boolean; config?: Record<string, unknown>; threshold?: number }) {
     const plugin = this.plugins.get(channel);
-    if (!plugin) throw new Error(`unknown channel: ${channel}`);
+    if (!plugin) throw new BadRequestException(`unknown channel: ${channel}`);
     if (this.prisma) {
       const cur = await this.getChannel(channel);
       const merged = { ...cur.config, ...(dto.config ?? {}) };
@@ -252,6 +252,16 @@ export class NotificationsService {
   /** Deliver an alert across all eligible channels (FR-NFS-01). A channel
    *  failure never blocks the others — each is an independent plugin (FR-NFS-04). */
   async notify(job: NotifyJob): Promise<void> {
+    const siteId = await this.siteOf(job.cameraId);
+    return this.transactFor(siteId, () => this.notifyInner(job));
+  }
+
+  private transactFor<T>(siteId: string | null, fn: () => Promise<T>): Promise<T> {
+    if (!this.tenants) return fn();
+    return this.tenants.transact(siteId, fn);
+  }
+
+  private async notifyInner(job: NotifyJob): Promise<void> {
     for (const channel of CHANNELS) {
       const c = await this.getChannel(channel);
       if (!c.enabled || job.score < c.threshold) continue;
@@ -303,7 +313,7 @@ export class NotificationsService {
   /** Registry-backed dispatch (ADR-012): every channel, built-in or future, sends through its plugin. */
   async send(channel: string, config: Record<string, unknown>, text: string, job?: NotifyJob): Promise<void> {
     const plugin = this.plugins.get(channel);
-    if (!plugin) throw new Error(`unknown channel: ${channel}`);
+    if (!plugin) throw new BadRequestException(`unknown channel: ${channel}`);
     await plugin.sender(config, text, job);
   }
 

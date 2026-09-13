@@ -3,10 +3,12 @@ import { Queue, Worker } from 'bullmq';
 import { unlink } from 'fs/promises';
 import Redis from 'ioredis';
 import { CamerasModule } from '../cameras/cameras.module';
-import { CamerasService } from '../cameras/cameras.service';
+import { CamerasService, type Camera } from '../cameras/cameras.service';
 import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
 import { DbModule } from '../db/db.module';
+import { TenantModule } from '../tenant/tenant.module';
+import { TenantService } from '../tenant/tenant.module';
 import { readSecret } from '../common/secrets';
 
 /** FR-STORE-03: daily pruning of event history past each camera's retention window. */
@@ -20,6 +22,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
   constructor(
     @Optional() @Inject(PRISMA) private readonly prisma: Prisma,
     private readonly cameras: CamerasService,
+    @Optional() private readonly tenants?: TenantService,
   ) {}
 
   onModuleInit() {
@@ -53,34 +56,49 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
     let snapshotsDeleted = 0;
     const cameras = await this.cameras.list();
     for (const cam of cameras) {
-      const cutoff = new Date(Date.now() - cam.retentionDays * 86400_000);
-      const stale = await this.prisma.persistedEvent.findMany({
-        where: { cameraId: cam.id, startTime: { lt: cutoff } },
-        select: { id: true, frigateEventId: true },
-        take: 5000,
-      });
-      const victims = stale.filter((e) => !kept.has(e.id) && !kept.has(e.frigateEventId));
-      if (victims.length === 0) continue;
-      const ids = victims.map((e) => e.id);
-      const frigateIds = victims.map((e) => e.frigateEventId);
-      const recs = await this.prisma.faceRecognition.findMany({
-        where: { OR: [{ eventId: { in: ids } }, { eventId: { in: frigateIds } }] },
-        select: { id: true, snapshotPath: true },
-      });
-      for (const r of recs) {
-        if (r.snapshotPath) await unlink(r.snapshotPath).catch(() => null);
-        snapshotsDeleted += 1;
-      }
-      await this.prisma.faceRecognition.deleteMany({ where: { OR: [{ eventId: { in: ids } }, { eventId: { in: frigateIds } }] } });
-      const res = await this.prisma.persistedEvent.deleteMany({ where: { id: { in: ids } } });
-      deleted += res.count;
+      const run = () => this.pruneCamera(cam, kept);
+      const res = this.tenants ? await this.tenants.transact(cam.siteId ?? null, run) : await run();
+      deleted += res.deleted;
+      snapshotsDeleted += res.snapshotsDeleted;
     }
     const auditCutoff = new Date(Date.now() - AUDIT_RETENTION_DAYS * 86400_000);
-    const audit = await this.prisma.auditEntry.deleteMany({ where: { createdAt: { lt: auditCutoff } } });
-    this.log.log(`prune complete: ${deleted} event(s) past retention across ${cameras.length} camera(s), ${snapshotsDeleted} snapshot(s), ${audit.count} audit row(s) past ${AUDIT_RETENTION_DAYS}d`);
-    return { cameras: cameras.length, deleted, auditDeleted: audit.count, snapshotsDeleted };
+    const scopes = await this.prisma.auditEntry.findMany({ select: { siteId: true }, distinct: ['siteId'] });
+    let auditDeleted = 0;
+    for (const scope of [...new Set(scopes.map((s) => s.siteId))]) {
+      const runAudit = () => this.prisma!.auditEntry.deleteMany({ where: { createdAt: { lt: auditCutoff }, siteId: scope } });
+      const r = this.tenants ? await this.tenants.transact(scope, runAudit) : await runAudit();
+      auditDeleted += r.count;
+    }
+    this.log.log(`prune complete: ${deleted} event(s) past retention across ${cameras.length} camera(s), ${snapshotsDeleted} snapshot(s), ${auditDeleted} audit row(s) past ${AUDIT_RETENTION_DAYS}d`);
+    return { cameras: cameras.length, deleted, auditDeleted, snapshotsDeleted };
+  }
+
+  private async pruneCamera(cam: Camera, kept: Set<string>): Promise<{ deleted: number; snapshotsDeleted: number }> {
+    const prisma = this.prisma;
+    if (!prisma) return { deleted: 0, snapshotsDeleted: 0 };
+    const cutoff = new Date(Date.now() - cam.retentionDays * 86400_000);
+    const stale = await prisma.persistedEvent.findMany({
+      where: { cameraId: cam.id, startTime: { lt: cutoff } },
+      select: { id: true, frigateEventId: true },
+      take: 5000,
+    });
+    const victims = stale.filter((e) => !kept.has(e.id) && !kept.has(e.frigateEventId));
+    if (victims.length === 0) return { deleted: 0, snapshotsDeleted: 0 };
+    const ids = victims.map((e) => e.id);
+    const frigateIds = victims.map((e) => e.frigateEventId);
+    const recs = await prisma.faceRecognition.findMany({
+      where: { OR: [{ eventId: { in: ids } }, { eventId: { in: frigateIds } }] },
+      select: { id: true, snapshotPath: true },
+    });
+    for (const r of recs) {
+      if (r.snapshotPath) await unlink(r.snapshotPath).catch(() => null);
+    }
+    const snapshots = recs.length;
+    await prisma.faceRecognition.deleteMany({ where: { OR: [{ eventId: { in: ids } }, { eventId: { in: frigateIds } }] } });
+    const res = await prisma.persistedEvent.deleteMany({ where: { id: { in: ids } } });
+    return { deleted: res.count, snapshotsDeleted: snapshots };
   }
 }
 
-@Module({ imports: [DbModule, CamerasModule], providers: [RetentionService], exports: [RetentionService] })
+@Module({ imports: [DbModule, CamerasModule, TenantModule], providers: [RetentionService], exports: [RetentionService] })
 export class RetentionModule {}

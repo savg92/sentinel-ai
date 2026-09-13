@@ -31,7 +31,7 @@ services:
       POSTGRES_USER: sentinel
       POSTGRES_PASSWORD_FILE: /run/secrets/db_password
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql # pg18 layout: versioned subdir, pg_upgrade-safe
     secrets:
       - db_password
     healthcheck:
@@ -43,13 +43,13 @@ services:
   redis:
     image: redis:7-alpine
     container_name: sentinel_redis
-    command: redis-server --appendonly yes --requirepass_file /run/secrets/redis_password
+    command: sh -c 'exec redis-server --appendonly yes --requirepass "$$(cat /run/secrets/redis_password)"'
     volumes:
       - redis_data:/data
     secrets:
       - redis_password
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli -a \"$$(cat /run/secrets/redis_password)\" ping | grep -q PONG"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -117,6 +117,7 @@ services:
       - telegram_bot_token
       - smtp_credentials
       - channel_config_key
+      - ai_service_token
     volumes:
       - snapshot_data:/data/snapshots
     depends_on:

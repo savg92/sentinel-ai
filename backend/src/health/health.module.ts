@@ -1,7 +1,7 @@
 import { Controller, Get, Inject, Injectable, Logger, Module, Optional } from '@nestjs/common';
 import { execFile } from 'child_process';
 import * as os from 'os';
-import { PRISMA } from '../db/db.module';
+import { PRISMA, PRISMA_SYSTEM } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
 import { DbModule } from '../db/db.module';
 import { presenceSnapshot } from '../common/presence';
@@ -31,7 +31,10 @@ function dfUsePercent(path: string): Promise<number> {
 export class HealthService {
   private readonly log = new Logger(HealthService.name);
 
-  constructor(@Optional() @Inject(PRISMA) private readonly prisma: Prisma) {}
+  constructor(
+    @Optional() @Inject(PRISMA) private readonly prisma: Prisma,
+    @Optional() @Inject(PRISMA_SYSTEM) private readonly system?: Prisma,
+  ) {}
 
   /** Per-camera presence (06-api-spec §1.1): online means Frigate traffic
    *  within the window; streamConfigured means onboarding supplied a URL. */
@@ -45,11 +48,16 @@ export class HealthService {
       }
       return null;
     };
-    if (this.prisma) {
-      const rows = await this.prisma.camera.findMany();
+    // System-level read across sites: explicit owner client, never the scoped one.
+    const db = this.system ?? this.prisma;
+    if (db) {
+      const rows = await db.camera.findMany();
+      const latest = await db.persistedEvent.groupBy({ by: ['cameraId'], _max: { startTime: true } });
+      const lastEvent = new Map(latest.map((e) => [e.cameraId, e._max.startTime?.toISOString() ?? null]));
       return rows.map((c) => {
-        const at = match(c);
-        return { id: c.id, name: c.name, online: at !== null && now - new Date(at).getTime() < windowMs, lastSeen: at, streamConfigured: !!c.rtspUrl };
+        const at = match(c) ?? lastEvent.get(c.id) ?? null;
+        const live = match(c);
+        return { id: c.id, name: c.name, online: live !== null && now - new Date(live).getTime() < windowMs, lastSeen: at, streamConfigured: !!c.rtspUrl };
       });
     }
     return [];

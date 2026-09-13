@@ -10,10 +10,13 @@ import { AuditModule } from '../audit/audit.module';
 import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
 import { DbModule } from '../db/db.module';
+import { isUuid } from '../common/uuid';
 import { readSecret } from '../common/secrets';
 import { publishSite } from '../common/mqtt-pub';
 import { EventsModule } from '../events/events.module';
 import { EventsService } from '../events/events.service';
+import { TenantModule } from '../tenant/tenant.module';
+import { TenantService } from '../tenant/tenant.module';
 import { RealtimeGateway } from '../realtime/realtime.module';
 import { RealtimeModule } from '../realtime/realtime.module';
 import { SiteId } from '../tenant/site-id';
@@ -48,6 +51,7 @@ export class FacesService {
     @Optional() @Inject(PRISMA) private readonly prisma: Prisma,
     @Optional() private readonly gateway?: RealtimeGateway,
     @Optional() private readonly events?: EventsService,
+    @Optional() private readonly tenants?: TenantService,
   ) {}
 
   private async emitRecognition(row: { id: string; eventId: string; profileId: string | null; similarity: number | null; status: string }) {
@@ -135,7 +139,7 @@ export class FacesService {
   }
 
   private async checkProfileSite(id: string, siteId?: string) {
-    if (!siteId) return;
+    if (!siteId || !isUuid(id)) return;
     const prisma = this.requireDb();
     const profile = await prisma.faceProfile.findUnique({ where: { id } });
     if (profile && profile.siteId && profile.siteId !== siteId) siteForbidden();
@@ -171,6 +175,7 @@ export class FacesService {
   /** Enroll a reference photo (FR-FRS-05): detect → quality gate → store pgvector embedding. */
   async enroll(profileId: string, image: Buffer) {
     const prisma = this.requireDb();
+    if (!isUuid(profileId)) throw new Error('profile not found');
     const profile = await prisma.faceProfile.findUnique({ where: { id: profileId } });
     if (!profile) throw new Error('profile not found');
     const faces = await this.extract(image);
@@ -244,6 +249,11 @@ export class FacesService {
 
   /** Re-run matching for a site's unassigned queue (sentinel/commands/face_reindex). */
   async reindexSite(siteId: string): Promise<{ siteId: string; examined: number; assigned: number }> {
+    if (!this.tenants) return this.reindexSiteInner(siteId);
+    return this.tenants.transact(siteId, () => this.reindexSiteInner(siteId));
+  }
+
+  private async reindexSiteInner(siteId: string): Promise<{ siteId: string; examined: number; assigned: number }> {
     const prisma = this.requireDb();
     const queue = await this.unassigned(siteId);
     let assigned = 0;
@@ -301,6 +311,7 @@ export class FacesService {
   /** Visitor history per identity (FR-FRS-06): first/last seen + visit count. */
   async history(profileId: string, siteId?: string) {
     const prisma = this.requireDb();
+    if (!isUuid(profileId)) return null;
     await this.checkProfileSite(profileId, siteId);
     const profile = await prisma.faceProfile.findUnique({ where: { id: profileId } });
     if (!profile) return null;
@@ -417,5 +428,5 @@ export class FacesController {
   }
 }
 
-@Module({ imports: [DbModule, AuditModule, RealtimeModule, EventsModule], controllers: [FacesController], providers: [FacesService], exports: [FacesService] })
+@Module({ imports: [DbModule, AuditModule, RealtimeModule, EventsModule, TenantModule], controllers: [FacesController], providers: [FacesService], exports: [FacesService] })
 export class FacesModule {}

@@ -1,10 +1,11 @@
-import { Body, Controller, Delete, Get, Injectable, Inject, Module, Optional, Param, Post, Put } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Injectable, Inject, Module, Optional, Param, Post, Put } from '@nestjs/common';
 import { IsString } from 'class-validator';
 import { AuditService } from '../audit/audit.module';
 import { AuditModule } from '../audit/audit.module';
 import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
 import { DbModule } from '../db/db.module';
+import { isUuid } from '../common/uuid';
 import { SiteId } from '../tenant/site-id';
 import { RequireCapability, ROLE_CAPABILITIES, siteForbidden } from '../tenant/tenant.module';
 
@@ -34,6 +35,7 @@ export class UsersService {
   }
 
   async remove(id: string) {
+    if (!isUuid(id)) return { id, deleted: false };
     const prisma = this.requireDb();
     await prisma.membership.deleteMany({ where: { userId: id } });
     await prisma.user.delete({ where: { id } }).catch(() => null);
@@ -41,13 +43,14 @@ export class UsersService {
   }
 
   async resetMfa(id: string) {
+    if (!isUuid(id)) return { id, mfaEnabled: false };
     const prisma = this.requireDb();
     await prisma.user.update({ where: { id }, data: { mfaEnabled: false, mfaSecret: null } }).catch(() => null);
     return { id, mfaEnabled: false };
   }
 
   async setMemberRole(userId: string, siteId: string, rbacRole: string) {
-    if (!RBAC_ROLES.includes(rbacRole)) throw new Error(`unknown RBAC role: ${rbacRole}`);
+    if (!RBAC_ROLES.includes(rbacRole)) throw new BadRequestException(`unknown RBAC role: ${rbacRole}`);
     const prisma = this.requireDb();
     return prisma.membership.upsert({
       where: { userId_siteId: { userId, siteId } },

@@ -1,9 +1,17 @@
 import { Logger, Module } from '@nestjs/common';
+import { AsyncLocalStorage } from 'async_hooks';
 import { PrismaClient } from '@prisma/client';
 import { readSecret } from '../common/secrets';
 
 export const PRISMA = 'PRISMA';
 export type Prisma = PrismaClient | null;
+
+/** Owner connection for explicit cross-site system reads (health presence,
+ *  site roster, audit verification). Scoped tenant reads always use PRISMA. */
+export const PRISMA_SYSTEM = 'PRISMA_SYSTEM';
+
+/** Ambient transaction client for the current request/work unit, if any. */
+export const txStore = new AsyncLocalStorage<PrismaClient>();
 
 /**
  * Provides a connected PrismaClient, or null when SKIP_DB=1 / DATABASE_URL is
@@ -34,7 +42,37 @@ async function createPrisma(log = new Logger('Database')): Promise<Prisma> {
 }
 
 @Module({
-  providers: [{ provide: PRISMA, useFactory: () => createPrisma() }],
-  exports: [PRISMA],
+  providers: [
+    {
+      provide: PRISMA,
+      useFactory: async () => {
+        const client = await createPrisma();
+        if (!client) return null;
+        return new Proxy(client, {
+          get: (target, prop) => {
+            const scoped = txStore.getStore() ?? target;
+            const value = (scoped as unknown as Record<string | symbol, unknown>)[prop];
+            return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(scoped) : value;
+          },
+        }) as unknown as Prisma;
+      },
+    },
+    {
+      provide: PRISMA_SYSTEM,
+      useFactory: async () => {
+        const url = readSecret('DATABASE_URL', '');
+        if (!url) return null;
+        process.env.DATABASE_URL = url;
+        const client = new PrismaClient();
+        try {
+          await client.$connect();
+          return client;
+        } catch {
+          return null;
+        }
+      },
+    },
+  ],
+  exports: [PRISMA, PRISMA_SYSTEM],
 })
 export class DbModule {}

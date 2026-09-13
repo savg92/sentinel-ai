@@ -17,7 +17,7 @@ function jwtKey(kind: 'PRIVATE' | 'PUBLIC'): string {
   imports: [
     DbModule,
     AuditModule,
-    JwtModule.register({ privateKey: jwtKey('PRIVATE'), signOptions: { algorithm: 'RS256', expiresIn: '15m' } }),
+    JwtModule.register({ privateKey: jwtKey('PRIVATE'), publicKey: jwtKey('PUBLIC'), signOptions: { algorithm: 'RS256', expiresIn: '15m' } }),
   ],
   controllers: [AuthController],
   providers: [AuthService, JwtAuthGuard],

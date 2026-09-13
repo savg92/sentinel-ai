@@ -100,6 +100,10 @@ services:
     # Frigate's own web UI (5000) is intentionally NOT published; only accessed
     # internally by the backend. All operator-facing traffic goes through the
     # Sentinel dashboard, not Frigate's UI directly.
+    # Camera onboarding from the dashboard is best-effort toward Frigate:
+    # Frigate 0.18+ enables API auth by default and has no stable per-camera
+    # provisioning endpoint, so the API returns `provisioning: {ok, reason}`
+    # and Sentinel always auto-registers whatever Frigate itself sees.
 
   backend:
     build:

@@ -27,9 +27,12 @@ describe('RetentionService.prune', () => {
           return { count: n };
         },
       },
-      auditEntry: { deleteMany: async () => ({ count: 0 }) },
+      auditEntry: {
+        findMany: async () => [{ siteId: 's1' }],
+        deleteMany: async () => ({ count: 0 }),
+      },
     };
-    const cameras = { list: async () => [{ id: 'c1', retentionDays: 90 }] };
+    const cameras = { list: async () => [{ id: 'c1', retentionDays: 90, siteId: 's1' }] };
     const svc = new RetentionService(prisma as never, cameras as never);
     const out = await svc.prune();
     expect(out.deleted).toBe(1);

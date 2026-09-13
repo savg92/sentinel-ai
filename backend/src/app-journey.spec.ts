@@ -76,7 +76,6 @@ describe('degraded-mode user journey', () => {
       ['POST', '/rules', { name: 'x', objectType: 'person' }],
       ['POST', '/faces/profiles', { name: 'x' }],
       ['GET', '/users', undefined],
-      ['POST', '/auth/mfa/setup', undefined],
     ] as Array<[string, string, unknown?]>) {
       const res = await fetch(`${base}${path}`, {
         method,
@@ -85,6 +84,13 @@ describe('degraded-mode user journey', () => {
       });
       expect(`${method} ${path} → ${res.status}`).toBe(`${method} ${path} → 403`);
     }
+    // Identity-scoped MFA setup is reachable without a site header; without
+    // Postgres it fails as unavailable (401), not as forbidden.
+    const mfa = await fetch(`${base}/auth/mfa/setup`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${sign('u1')}` },
+    });
+    expect(mfa.status).toBe(401);
   });
 
   it('rejects unknown cameras on PTZ without leaking existence', async () => {

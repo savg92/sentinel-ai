@@ -7,6 +7,7 @@ import { EventsModule } from '../events/events.module';
 import { EventsService } from '../events/events.service';
 import { FacesModule } from '../faces/faces.module';
 import { FacesService } from '../faces/faces.module';
+import { DEFAULT_SITE_ID, TenantModule, TenantService } from '../tenant/tenant.module';
 import { PIPELINE_QUEUE, PipelineModule, ScoreJob } from '../pipeline/pipeline.module';
 import { readSecret } from '../common/secrets';
 import { presenceSnapshot, touchPresence } from '../common/presence';
@@ -25,6 +26,7 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
     private readonly cameras: CamerasService,
     private readonly faces: FacesService,
     @Optional() @Inject(PIPELINE_QUEUE) private readonly queue: Queue<ScoreJob> | null,
+    @Optional() private readonly tenants?: TenantService,
   ) {}
 
   /** Single-site pin for command handling; unset handles every site (06-api-spec §3). */
@@ -106,39 +108,56 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
         this.touch(cameraKey);
         return { durable: true, event: seen, duplicate: true };
       }
-      // FR-EIS-03: persist BEFORE any downstream enqueue.
-      const cameraId = await this.cameras.findOrCreatePlaceholder(cameraKey);
-      this.touch(cameraKey);
-      const persisted = await this.events.ingest({
-        eventId: frigateId,
-        cameraId,
-        objectType: label || 'person',
-        threatScore: 0,
-        startTime: new Date().toISOString(),
-        hasSnapshot: false,
-      });
-      // Downstream scoring is best-effort: a queue outage must never lose the persisted event.
-      if (this.queue) {
-        try {
-          await this.queue.add('score', {
-            eventId: persisted.eventId,
-            objectType: persisted.objectType,
-            hour: new Date(persisted.startTime).getHours(),
-            cameraId: persisted.cameraId,
-            frigateZones,
-            requestId: persisted.eventId,
-            ...(box && box.length === 4 ? { box } : {}),
-          });
-        } catch (err) {
-          this.log.error(`enqueue failed for ${persisted.eventId}: ${(err as Error).message}`);
+      // FR-EIS-03: persist BEFORE any downstream enqueue, inside the owning
+      // site's transaction so RLS accepts the rows.
+      const siteId = await this.siteForKey(cameraKey);
+      const run = async () => {
+        const cameraId = await this.cameras.findOrCreatePlaceholder(cameraKey, siteId);
+        this.touch(cameraKey);
+        const persisted = await this.events.ingest({
+          eventId: frigateId,
+          cameraId,
+          objectType: label || 'person',
+          threatScore: 0,
+          startTime: new Date().toISOString(),
+          hasSnapshot: false,
+        });
+        // Downstream scoring is best-effort: a queue outage must never lose the persisted event.
+        if (this.queue) {
+          try {
+            await this.queue.add('score', {
+              eventId: persisted.eventId,
+              objectType: persisted.objectType,
+              hour: new Date(persisted.startTime).getHours(),
+              cameraId: persisted.cameraId,
+              frigateZones,
+              requestId: persisted.eventId,
+              ...(box && box.length === 4 ? { box } : {}),
+            });
+          } catch (err) {
+            this.log.error(`enqueue failed for ${persisted.eventId}: ${(err as Error).message}`);
+          }
         }
-      }
-      return { durable: true, event: persisted };
+        return { durable: true, event: persisted };
+      };
+      if (!this.tenants) return run();
+      return this.tenants.transact(siteId, run);
     } catch (err) {
       this.log.error(`bad frigate payload: ${(err as Error).message}`);
       return { error: true };
     }
   }
+  /** Owning site for a camera key; first-seen cameras land on the default site. */
+  private async siteForKey(cameraKey: string): Promise<string> {
+    try {
+      const site = await this.tenants?.siteForFrigate(cameraKey);
+      if (site) return site;
+    } catch {
+      /* fall through to default */
+    }
+    return DEFAULT_SITE_ID;
+  }
+
   private async handleReindex(raw: string, topicSite: string) {
     try {
       const cmd = JSON.parse(raw) as { site_id?: string };
@@ -154,5 +173,5 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
   }
 }
 
-@Module({ imports: [EventsModule, CamerasModule, PipelineModule, FacesModule], providers: [IngestService], exports: [IngestService] })
+@Module({ imports: [EventsModule, CamerasModule, PipelineModule, FacesModule, TenantModule], providers: [IngestService], exports: [IngestService] })
 export class IngestModule {}

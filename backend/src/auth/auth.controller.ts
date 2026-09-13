@@ -5,6 +5,7 @@ import type { Request, Response } from 'express';
 import { IsString, MinLength } from 'class-validator';
 import { AuditService } from '../audit/audit.module';
 import { Public } from './jwt.guard';
+import { NoSite } from '../tenant/tenant.module';
 import { AuthService } from './auth.service';
 
 class LoginDto {
@@ -96,6 +97,7 @@ export class AuthController {
   }
 
   @Post('mfa/setup')
+  @NoSite()
   @HttpCode(200)
   async mfaSetup(@Req() req: Request) {
     const { sub, username } = this.subject(req);
@@ -103,6 +105,7 @@ export class AuthController {
   }
 
   @Post('mfa/enable')
+  @NoSite()
   @HttpCode(200)
   async mfaEnable(@Req() req: Request, @Body() dto: MfaCodeDto) {
     const { sub } = this.subject(req);
@@ -112,6 +115,7 @@ export class AuthController {
   }
 
   @Post('mfa/disable')
+  @NoSite()
   @HttpCode(200)
   async mfaDisable(@Req() req: Request, @Body() dto: MfaCodeDto) {
     const { sub } = this.subject(req);
@@ -162,6 +166,7 @@ export class AuthController {
   }
 
   @Post('password')
+  @NoSite()
   @HttpCode(200)
   async password(@Req() req: Request, @Body() dto: PasswordDto) {
     const { sub } = this.subject(req);

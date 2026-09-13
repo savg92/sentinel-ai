@@ -1,9 +1,13 @@
-import { CanActivate, Controller, ExecutionContext, Get, HttpException, HttpStatus, Inject, Injectable, Module, Optional, Post, Body, SetMetadata } from '@nestjs/common';
+import { CanActivate, Controller, ExecutionContext, Get, HttpException, HttpStatus, Inject, Injectable, Module, NestInterceptor, Optional, Post, Body, CallHandler, SetMetadata } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
+import { Observable, from } from 'rxjs';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { IsOptional, IsString } from 'class-validator';
 import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
+import { PRISMA_SYSTEM } from '../db/db.module';
+import { txStore } from '../db/db.module';
 import { DbModule } from '../db/db.module';
 import { IS_PUBLIC_KEY } from '../auth/jwt.guard';
 
@@ -38,7 +42,10 @@ export function siteForbidden(): never {
 
 @Injectable()
 export class TenantService {
-  constructor(@Optional() @Inject(PRISMA) private readonly prisma: Prisma) {}
+  constructor(
+    @Optional() @Inject(PRISMA) private readonly prisma: Prisma,
+    @Optional() @Inject(PRISMA_SYSTEM) private readonly system?: Prisma,
+  ) {}
 
   async roleFor(userId: string, siteId: string): Promise<string | null> {
     if (!this.prisma) return null;
@@ -65,14 +72,22 @@ export class TenantService {
   }
 
   async listSites() {
-    if (!this.prisma) return [];
-    return this.prisma.site.findMany({ orderBy: { createdAt: 'asc' } });
+    const db = this.system ?? this.prisma;
+    if (!db) return [];
+    return db.site.findMany({ orderBy: { createdAt: 'asc' } });
   }
 
   /** Resolve the owning site of a camera (zones/events/history fan out via camera). */
   async siteForCamera(cameraId: string): Promise<string | null> {
     if (!this.prisma) return null;
     const cam = await this.prisma.camera.findUnique({ where: { id: cameraId } });
+    return cam?.siteId ?? null;
+  }
+
+  /** Resolve the owning site by Frigate key (ingest path, pre-registration). */
+  async siteForFrigate(frigateId: string): Promise<string | null> {
+    if (!this.prisma) return null;
+    const cam = await this.prisma.camera.findUnique({ where: { frigateId } });
     return cam?.siteId ?? null;
   }
 
@@ -87,6 +102,52 @@ export class TenantService {
       where: { userId_siteId: { userId, siteId } },
       update: { rbacRole },
       create: { userId, siteId, rbacRole },
+    });
+  }
+
+  /**
+   * Run fn inside one transaction with app.site_id bound transaction-locally,
+   * so RLS policies bite on every statement in the unit. Degraded (no DB) or
+   * null-site calls run unscoped. Nested calls reuse the ambient transaction.
+   */
+  async transact<T>(siteId: string | null | undefined, fn: () => Promise<T>): Promise<T> {
+    if (!this.prisma || !siteId || txStore.getStore()) return fn();
+    const client = this.prisma as unknown as {
+      $transaction: (fn: (tx: unknown) => Promise<T>) => Promise<T>;
+      $executeRaw: (q: TemplateStringsArray, ...v: unknown[]) => Promise<unknown>;
+    };
+    return client.$transaction(async (tx) => {
+      await (tx as typeof client).$executeRaw`SELECT set_config('app.site_id', ${siteId}, true)`;
+      return txStore.run(tx as never, fn);
+    });
+  }
+}
+
+@Injectable()
+export class TenantInterceptor implements NestInterceptor {
+  constructor(
+    private readonly tenants: TenantService,
+    private readonly refs: ModuleRef,
+  ) {}
+
+  intercept(ctx: ExecutionContext, next: CallHandler): Observable<unknown> {
+    const req = ctx.switchToHttp().getRequest<{ tenant?: TenantContext }>();
+    return from(this.run(req, next));
+  }
+
+  private async run(ctx: { tenant?: TenantContext }, next: CallHandler): Promise<unknown> {
+    const siteId = ctx.tenant?.siteId;
+    if (!siteId) return next.handle().toPromise();
+    return this.tenants.transact(siteId, async () => {
+      const res = await next.handle().toPromise();
+      // Drain the audit chain before the transaction commits — fire-and-forget
+      // persists queued behind the tail would otherwise land on a closed tx.
+      try {
+        await this.refs.get<{ drain: () => Promise<void> }>('AUDIT_SERVICE', { strict: false })?.drain();
+      } catch {
+        /* audit must never break the request path */
+      }
+      return res;
     });
   }
 }

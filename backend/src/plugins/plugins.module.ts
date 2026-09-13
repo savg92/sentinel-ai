@@ -1,4 +1,4 @@
-import { Injectable, Logger, Module, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, Module, OnModuleInit } from '@nestjs/common';
 import { readdir } from 'fs/promises';
 import { join } from 'path';
 import type { NotifyJob } from '../notifications/notifications.module';
@@ -49,9 +49,9 @@ export class PluginRegistry {
   /** Config-time validation: unknown channels and missing keys fail here, never at send time. */
   validate(channel: string, config: Record<string, unknown>): void {
     const plugin = this.plugins.get(channel);
-    if (!plugin) throw new Error(`unknown channel: ${channel}`);
+    if (!plugin) throw new BadRequestException(`unknown channel: ${channel}`);
     const missing = plugin.requiredConfig.filter((k) => config[k] === undefined || config[k] === null || config[k] === '');
-    if (missing.length > 0) throw new Error(`${channel} requires config: ${missing.join(', ')}`);
+    if (missing.length > 0) throw new BadRequestException(`${channel} requires config: ${missing.join(', ')}`);
   }
 
   /**

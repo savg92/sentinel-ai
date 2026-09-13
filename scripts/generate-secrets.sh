@@ -5,14 +5,15 @@ set -euo pipefail
 mkdir -p secrets
 
 gen() { # $1 = file, $2... = command to fill it
-  if [ -f "$1" ]; then echo "keep $1"; else "$@" > "$1"; echo "wrote $1"; fi
+  local file="$1"; shift
+  if [ -f "$file" ]; then echo "keep $file"; else "$@" > "$file"; echo "wrote $file"; fi
 }
 
-gen secrets/db_password.txt openssl rand -base64 32
-gen secrets/redis_password.txt openssl rand -base64 32
+gen secrets/db_password.txt openssl rand -hex 32
+gen secrets/redis_password.txt openssl rand -hex 32
 gen secrets/channel_config_key.txt openssl rand -hex 32
 gen secrets/ai_service_token.txt openssl rand -hex 32
-gen secrets/db_app_password.txt openssl rand -base64 32
+gen secrets/db_app_password.txt openssl rand -hex 32
 if [ ! -f secrets/database_url_app.txt ]; then
   echo "postgres://sentinel_api:$(cat secrets/db_app_password.txt)@postgres:5432/sentinel_ai" > secrets/database_url_app.txt
   echo "wrote secrets/database_url_app.txt (restricted role; enable via backend/prisma/restricted-role.sql)"
@@ -26,7 +27,7 @@ if [ ! -f secrets/redis_url.txt ]; then
   echo "wrote secrets/redis_url.txt"
 fi
 if [ ! -f secrets/mqtt_url.txt ]; then
-  echo "mqtt://sentinel:$(openssl rand -base64 24)@mosquitto:1883" > secrets/mqtt_url.txt
+  echo "mqtt://sentinel:$(openssl rand -hex 18)@mosquitto:1883" > secrets/mqtt_url.txt
   echo "wrote secrets/mqtt_url.txt"
 fi
 if [ ! -f config/mosquitto/passwd ]; then
