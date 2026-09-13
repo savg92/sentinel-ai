@@ -6,7 +6,8 @@
   "type": "module",
   "bin": {
     "sentinel": "./src/main.ts",
-    "sentinel-mcp": "./src/mcp.ts"
+    "sentinel-mcp": "./src/mcp.ts",
+    "sentinel-mcp-http": "./src/mcp-http.ts"
   },
   "scripts": {
     "test": "bun test src/",
