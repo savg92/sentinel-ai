@@ -12,6 +12,15 @@ class LoginDto {
   @IsString() @MinLength(8) password!: string;
 }
 
+class MfaCodeDto {
+  @IsString() code!: string;
+}
+
+class MfaVerifyDto {
+  @IsString() mfaToken!: string;
+  @IsString() code!: string;
+}
+
 const REFRESH_COOKIE = 'sentinel_refresh';
 
 @Controller('auth')
@@ -33,6 +42,7 @@ export class AuthController {
       const user = await this.auth.validateUser(dto.username, dto.password);
       this.audit.record('login.success', 'user', user.id);
       void req;
+      if (user.mfaEnabled) return { mfaRequired: true, mfaToken: this.auth.signMfa(user.id) };
       res.cookie(REFRESH_COOKIE, this.auth.signRefresh(user.id), {
         httpOnly: true,
         sameSite: 'strict',
@@ -45,6 +55,64 @@ export class AuthController {
       this.audit.record('login.failure', 'user', undefined);
       throw new UnauthorizedException('invalid credentials');
     }
+  }
+
+  @Public()
+  @Post('mfa/verify')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  async mfaVerify(@Body() dto: MfaVerifyDto, @Res({ passthrough: true }) res: Response) {
+    try {
+      const payload = await this.jwt.verifyAsync<{ sub: string; typ?: string }>(dto.mfaToken);
+      if (payload.typ !== 'mfa') throw new Error('not an mfa token');
+      const ok = await this.auth.verifyMfa(payload.sub, dto.code);
+      if (!ok) throw new Error('bad code');
+      this.audit.record('login.mfa', 'user', payload.sub);
+      res.cookie(REFRESH_COOKIE, this.auth.signRefresh(payload.sub), {
+        httpOnly: true,
+        sameSite: 'strict',
+        secure: true,
+        maxAge: 7 * 24 * 3600 * 1000,
+        path: '/api/v1/auth',
+      });
+      return { accessToken: this.auth.signAccess(payload.sub, '') };
+    } catch {
+      this.audit.record('login.mfa.failure', 'user', undefined);
+      throw new UnauthorizedException('invalid mfa code');
+    }
+  }
+
+  // JwtAuthGuard verified the signature; decode extracts sub/username for MFA enrollment.
+  private subject(req: Request): { sub: string; username: string } {
+    const [, token] = (req.headers.authorization ?? '').split(' ');
+    const payload = (token ? this.jwt.decode(token) : null) as { sub?: string; username?: string } | null;
+    if (!payload?.sub) throw new UnauthorizedException('missing subject');
+    return { sub: payload.sub, username: payload.username ?? 'user' };
+  }
+
+  @Post('mfa/setup')
+  @HttpCode(200)
+  async mfaSetup(@Req() req: Request) {
+    const { sub, username } = this.subject(req);
+    return this.auth.beginMfa(sub, username);
+  }
+
+  @Post('mfa/enable')
+  @HttpCode(200)
+  async mfaEnable(@Req() req: Request, @Body() dto: MfaCodeDto) {
+    const { sub } = this.subject(req);
+    if (!(await this.auth.setMfa(sub, dto.code, true))) throw new UnauthorizedException('invalid mfa code');
+    this.audit.record('mfa.enable', 'user', sub);
+    return { mfaEnabled: true };
+  }
+
+  @Post('mfa/disable')
+  @HttpCode(200)
+  async mfaDisable(@Req() req: Request, @Body() dto: MfaCodeDto) {
+    const { sub } = this.subject(req);
+    if (!(await this.auth.setMfa(sub, dto.code, false))) throw new UnauthorizedException('invalid mfa code');
+    this.audit.record('mfa.disable', 'user', sub);
+    return { mfaEnabled: false };
   }
 
   @Public()

@@ -36,6 +36,9 @@ model User {
   passwordHash String   @map("password_hash") @db.VarChar(255)
   // Single-admin model until M4 RBAC (07-security.md §2.3).
   role         String   @default("admin") @db.VarChar(20)
+  // M4 TOTP enrollment (07-security.md §2.6): secret stored at setup, enforced once enabled.
+  mfaSecret    String?  @map("mfa_secret") @db.VarChar(64)
+  mfaEnabled   Boolean  @default(false) @map("mfa_enabled")
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@map("users")

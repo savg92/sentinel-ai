@@ -1,11 +1,80 @@
 import { Inject, Injectable, Optional, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
+import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
 
 // Argon2id per 07-security.md §2.1: m=64MB, t=3, p=4.
 export const ARGON_OPTS = { type: argon2.argon2id, memoryCost: 65536, timeCost: 3, parallelism: 4 } as const;
+
+const TOTP_STEP = 30;
+const TOTP_DIGITS = 6;
+const TOTP_WINDOW = 1;
+
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+export function base32Encode(buf: Buffer): string {
+  let out = '';
+  let bits = 0;
+  let value = 0;
+  for (const byte of buf) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += B32[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) out += B32[(value << (5 - bits)) & 31];
+  return out;
+}
+
+export function base32Decode(s: string): Buffer {
+  const clean = s.replace(/=+$/, '').toUpperCase();
+  let bits = 0;
+  let value = 0;
+  const bytes: number[] = [];
+  for (const ch of clean) {
+    const idx = B32.indexOf(ch);
+    if (idx < 0) throw new Error('invalid base32');
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      bytes.push((value >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(bytes);
+}
+
+function hotp(secret: Buffer, counter: number): string {
+  const msg = Buffer.alloc(8);
+  msg.writeBigUInt64BE(BigInt(counter));
+  const mac = createHmac('sha1', secret).update(msg).digest();
+  const offset = mac[mac.length - 1] & 0x0f;
+  const code = ((mac[offset] & 0x7f) << 24) | (mac[offset + 1] << 16) | (mac[offset + 2] << 8) | mac[offset + 3];
+  return String(code % 10 ** TOTP_DIGITS).padStart(TOTP_DIGITS, '0');
+}
+
+/** RFC 6238 TOTP verify with ±1 step clock window and constant-time compare. */
+export function verifyTotp(secretB32: string, code: string, atMs: number = Date.now()): boolean {
+  let secret: Buffer;
+  try {
+    secret = base32Decode(secretB32);
+  } catch {
+    return false;
+  }
+  const counter = Math.floor(atMs / 1000 / TOTP_STEP);
+  for (let d = -TOTP_WINDOW; d <= TOTP_WINDOW; d += 1) {
+    if (counter + d < 0) continue;
+    const expected = hotp(secret, counter + d);
+    const a = Buffer.from(expected);
+    const b = Buffer.from(code);
+    if (a.length === b.length && timingSafeEqual(a, b)) return true;
+  }
+  return false;
+}
 
 @Injectable()
 export class AuthService {
@@ -27,10 +96,41 @@ export class AuthService {
   }
 
   /** Returns the user on valid credentials, else throws 401 (audited by the controller). */
-  async validateUser(username: string, password: string): Promise<{ id: string; username: string }> {
+  async validateUser(username: string, password: string): Promise<{ id: string; username: string; mfaEnabled: boolean }> {
     const user = this.prisma ? await this.prisma.user.findUnique({ where: { username } }) : null;
-    if (user && (await this.verify(user.passwordHash, password))) return { id: user.id, username: user.username };
+    if (user && (await this.verify(user.passwordHash, password))) {
+      return { id: user.id, username: user.username, mfaEnabled: user.mfaEnabled ?? false };
+    }
     throw new UnauthorizedException('invalid credentials');
+  }
+
+  /** MFA setup step 1: mint a secret and store it unenforced until verified. */
+  async beginMfa(userId: string, username: string): Promise<{ secret: string; otpauthUrl: string }> {
+    if (!this.prisma) throw new UnauthorizedException('mfa requires Postgres');
+    const secret = base32Encode(randomBytes(20));
+    await this.prisma.user.update({ where: { id: userId }, data: { mfaSecret: secret, mfaEnabled: false } });
+    const label = encodeURIComponent(`SentinelAI:${username}`);
+    return { secret, otpauthUrl: `otpauth://totp/${label}?secret=${secret}&issuer=SentinelAI&digits=6&period=30` };
+  }
+
+  /** MFA setup step 2 / disable: a valid code flips enforcement. */
+  async setMfa(userId: string, code: string, enabled: boolean): Promise<boolean> {
+    if (!this.prisma) throw new UnauthorizedException('mfa requires Postgres');
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user?.mfaSecret || !verifyTotp(user.mfaSecret, code)) return false;
+    await this.prisma.user.update({ where: { id: userId }, data: enabled ? { mfaEnabled: true } : { mfaEnabled: false, mfaSecret: null } });
+    return true;
+  }
+
+  async verifyMfa(userId: string, code: string): Promise<boolean> {
+    if (!this.prisma) return false;
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user?.mfaEnabled || !user.mfaSecret) return false;
+    return verifyTotp(user.mfaSecret, code);
+  }
+
+  signMfa(sub: string): string {
+    return this.jwt.sign({ sub, typ: 'mfa' }, { expiresIn: '5m', algorithm: 'RS256' });
   }
 
   signAccess(sub: string, username: string): string {
