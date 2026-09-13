@@ -80,7 +80,7 @@ Full architectural rationale is captured in the ADRs (see §7) and `03-architect
 - Authentication via JWT with refresh tokens; MFA planned for a later milestone.
 - Passwords hashed with Argon2id.
 - Role-based access control (RBAC) targeted for Milestone 4.
-- Multi-site RBAC multitenancy targeted M4 (see ADR-009; single-admin until then).
+- Multi-site RBAC multitenancy landed in M4 (see ADR-009; pre-M4 deployments run single-admin).
 - Secrets managed via environment variables and Docker Secrets, with Vault integration as a future option.
 - Audit logging enabled from the outset.
 - All video, embeddings, and inference stay on local infrastructure by default; any cloud integration is opt-in and disclosed.

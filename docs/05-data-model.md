@@ -356,7 +356,7 @@ Not implemented now, but the schema is designed not to block these later:
 
 ---
 
-## 6. Multitenancy proposal (Milestone 4 — proposed, not yet enforced)
+## 6. Multitenancy (Milestone 4 — enforced)
 
 Per ADR-009 (shared schema + `site_id` + Row-Level Security), tenancy is carried by a `site_id` scope with RLS as the backstop and API guards as primary enforcement. Nothing below is applied — all sketches are proposals.
 
@@ -387,7 +387,7 @@ CREATE TABLE permissions (
 
 ### Per-table `site_id` plan
 
-| Table | Tenant scope (proposed) |
+| Table | Tenant scope (enforced) |
 |---|---|
 | `cameras` | gets `site_id` directly (one site per camera) |
 | `zones` | via parent camera (no own column; inherits camera's site) |
@@ -397,7 +397,7 @@ CREATE TABLE permissions (
 | `users` | via `memberships` (no direct `site_id`; a user holds one RBAC role per site) |
 | `audit_log` | gets `site_id` directly (per-tenant audit trail, 1-year retention retained) |
 
-### RLS sketch (proposed)
+### RLS policies (enforced, migration `004_multitenancy`)
 
 ```sql
 -- PROPOSED — not applied

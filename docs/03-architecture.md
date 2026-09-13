@@ -98,9 +98,9 @@ flowchart LR
 
 The Hardware Profile Detection component (part of Health & Observability) determines, at startup, which of the above tiers is active and feature-flags the rest of the system accordingly — no manual configuration is required to get a working deployment on a given tier.
 
-### 1.4 Tenant-aware view (Milestone 4 — proposed)
+### 1.4 Tenant-aware view (Milestone 4 — enforced, except broker MQTT ACLs which remain proposed)
 
-Proposed, not yet enforced (see ADR-009). Isolation boundary: Org → Site → services — one shared deployment where every request, job, and fan-out carries the owning site's scope:
+Enforced in code (see ADR-009) for REST guards, RLS, and WS rooms; broker-side MQTT ACLs remain a proposed follow-up. Isolation boundary: Org → Site → services — one shared deployment where every request, job, and fan-out carries the owning site's scope:
 
 ```mermaid
 flowchart TD

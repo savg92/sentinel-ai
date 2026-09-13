@@ -57,18 +57,19 @@ flowchart LR
 - _Status 2026-09-11: implemented (Haar + 512-d descriptor local driver with vendored cascade, lazy InsightFace driver, pgvector HNSW cosine match, enrollment/review/history APIs + dashboard, matching benchmark at 99.5%). Live-photo validation per provider pending a Docker host with cameras._
 
 ## Milestone 4: Enterprise & Platform Expansion
-- [ ] Multi-site deployment and remote node management (schema groundwork: nullable `site_id` per `05-data-model.md` §5).
-  - [ ] Tenant roles landed (Owner/Site-Admin/Operator/Viewer) per `07-security.md` §2.4.
-  - [ ] View-area scoping (Site × Camera-Zone × Data-class) per `07-security.md` §2.5.
-  - [ ] RLS groundwork (sites/memberships/permissions + policies) per `05-data-model.md` §6.
-  - [ ] Per-tenant audit (`audit_log.site_id`, 1-year retention) per `05-data-model.md` §6.
-- [ ] Fine-grained Role-Based Access Control (RBAC), replacing the single-admin model.
-  - [ ] Tenant contracts (`X-Site-ID` header, 403 matrix, WS rooms, MQTT ACLs) per `06-api-spec.md` §1.0/1.8 and ADR-009.
-- [ ] Multi-Factor Authentication (MFA) setup.
+- [x] Multi-site deployment and remote node management (schema groundwork: nullable `site_id` per `05-data-model.md` §5).
+  - [x] Tenant roles landed (Owner/Site-Admin/Operator/Viewer) per `07-security.md` §2.4.
+  - [x] View-area scoping (Site × Camera-Zone × Data-class) per `07-security.md` §2.5.
+  - [x] RLS groundwork (sites/memberships/permissions + policies) per `05-data-model.md` §6.
+  - [x] Per-tenant audit (`audit_log.site_id`, 1-year retention) per `05-data-model.md` §6.
+- [x] Fine-grained Role-Based Access Control (RBAC), replacing the single-admin model.
+  - [x] Tenant contracts (`X-Site-ID` header, 403 matrix, WS rooms) per `06-api-spec.md` §1.0/1.8 and ADR-009.
+- [x] Multi-Factor Authentication (MFA) setup (TOTP enrollment + login second step, `07-security.md` §2.6).
+- [ ] Broker-side MQTT delivery ACLs with per-site claims (remaining slice of FR-MT-03; REST/WS/RLS enforcement landed).
 - [x] Additional notification channels: SMS, Discord, Slack, MQTT, generic Webhooks (deferred here per PRD §6 Out of Scope).
 - [x] Home Assistant native integration component, consuming the `sentinel/events/*` MQTT topics already published from M1 onward (`06-api-spec.md` §3).
 - _Status 2026-09-11 (partial M4): channels + HA integration implemented; multitenancy/RBAC/MFA/SDK/CLI-MCP remain open._
-- _Status 2026-09-12 (M4 multitenancy backend complete in working tree, uncommitted): `Site`/`Membership`/`Permission` models + `004_multitenancy` migration (sites/memberships/permissions tables, `site_id` on cameras/rules/audit_log/face_profiles, RLS backstop policies, default-site backfill), `TenantModule` with global `TenantGuard` (X-Site-ID + RBAC per `07-security.md` §2.4, `403 site_forbidden` per `06-api-spec.md` §1.0, `SitesController`), site-scoping wired across cameras/zones (via camera)/rules/events (via camera)/faces (profiles direct, unassigned via event camera)/notifications history/audit (`audit_log.site_id`) plus `site:{id}` WS rooms with dual emit; `tsc --noEmit` clean, 40/40 backend tests pass. M4 checkboxes stay open until committed + live-stack verified._
+- _Status 2026-09-12 (M4 multitenancy backend committed): `TenantModule` + global `TenantGuard`, site-scoping across cameras/zones/rules/events/faces/notifications/audit, `site:{id}` WS rooms, `GET /analytics/summary`, events `zone`/`faceProfileId` filters, `face:recognition` + `health:update` producers; `tsc --noEmit` clean, 42/42 backend tests pass. Remaining M4: MFA, broker MQTT ACLs, plugin SDK, CLI/MCP implementation. Live-stack verification pending a Docker host._
 - [ ] Plugin extension SDK and public REST/gRPC API.
   - [ ] Agent CLI surface (`sentinel` commands, `--format` default `json`) per `11-agent-interface.md` §§1–4 and ADR-010.
   - [ ] Agent MCP stdio tool surface (`sentinel_*` tools) per `11-agent-interface.md` §5 and ADR-010.

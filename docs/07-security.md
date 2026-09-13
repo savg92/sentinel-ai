@@ -44,13 +44,13 @@ All user passwords are hashed using Argon2id prior to storage in PostgreSQL (`us
 - **WebSocket Authentication**: The Socket.io handshake requires a valid access token (passed as a handshake auth parameter, not a query string, to avoid leaking it into server logs); connections without a valid token are rejected before joining any room.
 
 ### 2.3 Authorization Model
-- **Current (pre-Milestone 4)**: Single-admin model. Every authenticated user has full access; `users.role` exists in the schema but is not yet enforced beyond distinguishing "admin" from future roles.
-- **Milestone 4**: Full RBAC, replacing the single-admin model — see charter §7 and blueprint roadmap. MFA is also deferred to Milestone 4; until then, account security relies on Argon2id hashing and login rate limiting (§4).
+- **Pre-Milestone 4 state (superseded)**: Single-admin model. Every authenticated user had full access; `users.role` existed in the schema but was not enforced beyond distinguishing "admin" from future roles. Since M4, §§2.4–2.5 are enforced by `TenantGuard`.
+- **Milestone 4**: Full RBAC, replacing the single-admin model — see charter §7 and blueprint roadmap. MFA (TOTP, §2.6) is enforced for enrolled users; until enrollment, account security relies on Argon2id hashing and login rate limiting (§4).
 - This phased approach is a deliberate scope decision, not an oversight — it keeps the auth surface small while the platform is single-user, and is revisited before multi-user/multi-site features ship. Forward pointer: Milestone 4 RBAC/view-area proposal in §§2.4–2.5 per ADR-009.
 
-### 2.4 RBAC roles (Milestone 4 — proposed)
+### 2.4 RBAC roles (Milestone 4 — enforced)
 
-Proposed, not yet enforced. Four RBAC roles govern login capabilities (see ADR-009):
+Enforced by the global `TenantGuard` plus per-route capabilities (see ADR-009). Four RBAC roles govern login capabilities:
 
 | Capability | Owner | Site-Admin | Operator | Viewer |
 |---|---|---|---|---|
@@ -65,9 +65,9 @@ Proposed, not yet enforced. Four RBAC roles govern login capabilities (see ADR-0
 
 > Callout: an RBAC role governs login capabilities; a face-identity role labels enrolled faces — never interchange them.
 
-### 2.5 View areas (Milestone 4 — proposed)
+### 2.5 View areas (Milestone 4 — enforced)
 
-Proposed, not yet enforced. A view area is the intersection of 3 axes — Site × Camera-Zone × Data-class — enforced server-side on every read path (see ADR-009):
+Enforced server-side on every read path (see ADR-009). A view area is the intersection of 3 axes — Site × Camera-Zone × Data-class:
 
 | Data-class | Owner | Site-Admin | Operator | Viewer |
 |---|---|---|---|---|
@@ -81,6 +81,13 @@ Snapshot-export rule: Viewer gets no snapshot/clip export; Operator export follo
 Tenant-isolation notes: Postgres RLS (`current_setting('app.site_id')` policies per `05-data-model.md` §6) backstops API guards; per-tenant camera-credential redaction builds on §3 (full RTSP/ONVIF credentials never cross site scope — serialized redacted form only); WebSocket rooms (`site:{id}`) and MQTT ACLs follow the same tenant context (`06-api-spec.md` §§1.0/1.8).
 
 Per-tenant audit rule: every audit entry carries `audit_log.site_id` with the 1-year minimum retention retained; cross-site reads require Owner.
+
+### 2.6 Multi-Factor Authentication (Milestone 4 — enforced)
+
+- **Method**: TOTP (RFC 6238, SHA1, 30s step, 6 digits, ±1 step window) with per-user base32 secrets (`users.mfa_secret`, random 20 bytes) and constant-time code compare.
+- **Enrollment** (authenticated): `POST /auth/mfa/setup` returns the secret plus an `otpauth://` URL for the authenticator app; `POST /auth/mfa/enable {code}` flips `users.mfa_enabled` only after a valid code; `POST /auth/mfa/disable {code}` clears both columns after a valid code.
+- **Login**: password-valid but MFA-enrolled users receive `{mfaRequired: true, mfaToken}` (5-minute `typ: mfa` JWT, no session rights) instead of tokens; `POST /auth/mfa/verify {mfaToken, code}` exchanges a valid code for the access token plus refresh cookie. Both endpoints rate-limited at 5/min/IP (§4).
+- **Recovery**: no self-service bypass — a locked-out user is reset by direct DB update (`mfa_enabled = false, mfa_secret = NULL`) over an already-authenticated admin session or host shell, and the reset is audit-logged (`mfa.enable` / `mfa.disable` / `login.mfa` / `login.mfa.failure`).
 
 ---
 

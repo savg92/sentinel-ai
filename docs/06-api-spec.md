@@ -4,9 +4,9 @@
 
 Base URL: `https://<host>/api/v1` (TLS terminated at Traefik; plain HTTP only for local dev). All endpoints below require `Yes` auth unless noted, via a short-lived JWT (15 min) issued by `/auth/login`.
 
-### 1.0 Tenant context (Milestone 4 — proposed)
+### 1.0 Tenant context (Milestone 4 — enforced)
 
-Proposed, not yet enforced (see ADR-009). Every site-scoped request carries tenant context via the proposed `X-Site-ID` header (site path-scoping rule: `:id` resources resolve only within the header's site; cross-site ids return `403 site_forbidden` even when the row exists). Missing membership for the site, or a capability the caller's RBAC role lacks, returns `403 site_forbidden` with body `{"error":"site_forbidden"}` — never `404` masking, so clients can distinguish "no access" from "no such object".
+Enforced by the global `TenantGuard` (see ADR-009). Every site-scoped request carries tenant context via the `X-Site-ID` header (site path-scoping rule: `:id` resources resolve only within the header's site; cross-site ids return `403 site_forbidden` even when the row exists). Missing membership for the site, or a capability the caller's RBAC role lacks, returns `403 site_forbidden` with body `{"error":"site_forbidden"}` — never `404` masking, so clients can distinguish "no access" from "no such object".
 
 ### 1.1 Authentication & System
 | Method | Endpoint | Description | Auth Required |
@@ -14,6 +14,10 @@ Proposed, not yet enforced (see ADR-009). Every site-scoped request carries tena
 | `POST` | `/auth/login` | Authenticate user, return JWT access token & HTTP-only refresh cookie | No |
 | `POST` | `/auth/refresh` | Exchange refresh token for a new short-lived access token | No |
 | `POST` | `/auth/logout` | Invalidate the current refresh token | Yes |
+| `POST` | `/auth/mfa/setup` | Start TOTP enrollment, return secret + `otpauth://` URL (`07-security.md` §2.6) | Yes |
+| `POST` | `/auth/mfa/enable` | Verify a TOTP code and enforce MFA for the user | Yes |
+| `POST` | `/auth/mfa/disable` | Verify a TOTP code and clear MFA enrollment | Yes |
+| `POST` | `/auth/mfa/verify` | Exchange a 5-minute `mfaToken` plus TOTP code for tokens (second login step) | No |
 | `GET` | `/system/health` | Aggregated health: CPU, RAM, disk, per-camera online/offline, AI subsystem status | Yes |
 | `GET` | `/system/hardware-profile` | Detected hardware profile (Development/Budget/Recommended/Performance) and resulting enabled feature flags (FR-HOS-03) | Yes |
 | `GET` | `/audit-log` | Paginated audit trail (filter by user, action, date) — NFR-SEC-05 | Yes |
@@ -29,7 +33,7 @@ Proposed, not yet enforced (see ADR-009). Every site-scoped request carries tena
 | `GET` | `/cameras/:id/recordings` | Proxy/link to Frigate-managed recordings for a given time range (`from`, `to`) — playback (FR-API-04) | Yes |
 | `GET` | `/cameras/:id/storage-estimate` | Estimated storage usage/runway based on resolution, bitrate, and `retention_days` (FR-STORE-01) | Yes |
 
-*Tenant scoping (proposed): all §1.2 routes require `X-Site-ID` membership; camera rows resolve only within the header's site (`403 site_forbidden` otherwise).*
+*Tenant scoping (enforced): all §1.2 routes require `X-Site-ID` membership; camera rows resolve only within the header's site (`403 site_forbidden` otherwise).*
 
 ### 1.3 Zones (FR-RES-01)
 | Method | Endpoint | Description | Auth Required |
@@ -39,7 +43,7 @@ Proposed, not yet enforced (see ADR-009). Every site-scoped request carries tena
 | `PUT` | `/zones/:id` | Update zone geometry or threat multiplier | Yes |
 | `DELETE` | `/zones/:id` | Remove a zone (cascades to dependent rules, per data model FK) | Yes |
 
-*Tenant scoping (proposed): all §1.3 routes require `X-Site-ID` membership; zones resolve via parent camera's site (`403 site_forbidden` otherwise).*
+*Tenant scoping (enforced): all §1.3 routes require `X-Site-ID` membership; zones resolve via parent camera's site (`403 site_forbidden` otherwise).*
 
 ### 1.4 Rules (FR-RES-02, FR-RES-04)
 | Method | Endpoint | Description | Auth Required |
@@ -50,7 +54,7 @@ Proposed, not yet enforced (see ADR-009). Every site-scoped request carries tena
 | `PATCH` | `/rules/:id/enable` | Enable or disable a rule without deleting it | Yes |
 | `DELETE` | `/rules/:id` | Remove a rule | Yes |
 
-*Tenant scoping (proposed): all §1.4 routes require `X-Site-ID` membership; rules resolve only within the header's site (`403 site_forbidden` otherwise).*
+*Tenant scoping (enforced): all §1.4 routes require `X-Site-ID` membership; rules resolve only within the header's site (`403 site_forbidden` otherwise).*
 
 ### 1.5 Events & Analytics
 | Method | Endpoint | Description | Auth Required |
@@ -60,7 +64,7 @@ Proposed, not yet enforced (see ADR-009). Every site-scoped request carries tena
 | `POST` | `/events/:id/bookmark` | Bookmark event to prevent automatic retention pruning; creates a `recording_bookmarks` row | Yes |
 | `GET` | `/analytics/summary` | Aggregate stats (event volume trends, zone activity) from the Analytics Service | Yes |
 
-*Tenant scoping (proposed): all §1.5 routes require `X-Site-ID` membership; events/analytics resolve via parent camera's site (`403 site_forbidden` otherwise).*
+*Tenant scoping (enforced): all §1.5 routes require `X-Site-ID` membership; events/analytics resolve via parent camera's site (`403 site_forbidden` otherwise).*
 
 ### 1.6 Face Recognition Profiles (FR-FRS-01..06)
 | Method | Endpoint | Description | Auth Required |
@@ -75,7 +79,7 @@ Proposed, not yet enforced (see ADR-009). Every site-scoped request carries tena
 | `POST` | `/faces/recognitions/:id/assign` | Assign an unassigned recognition to a profile (`profile_id`) | Yes |
 | `POST` | `/faces/recognitions/:id/reject` | Reject/discard an unassigned recognition | Yes |
 
-*Tenant scoping (proposed): all §1.6 routes require `X-Site-ID` membership; face profiles are site-scoped per `05-data-model.md` §6 (`403 site_forbidden` otherwise).*
+*Tenant scoping (enforced): all §1.6 routes require `X-Site-ID` membership; face profiles are site-scoped per `05-data-model.md` §6 (`403 site_forbidden` otherwise).*
 
 ### 1.7 Notifications (FR-NFS-01..04)
 | Method | Endpoint | Description | Auth Required |
@@ -85,11 +89,11 @@ Proposed, not yet enforced (see ADR-009). Every site-scoped request carries tena
 | `POST` | `/notifications/channels/:channel/test` | Send a test notification through the channel | Yes |
 | `GET` | `/notifications` | Paginated history of sent notifications (filter by camera, channel, date) | Yes |
 
-*Tenant scoping (proposed): all §1.7 routes require `X-Site-ID` membership; channels/history resolve only within the header's site (`403 site_forbidden` otherwise).*
+*Tenant scoping (enforced): all §1.7 routes require `X-Site-ID` membership; notification history resolves via parent camera's site (`403 site_forbidden` otherwise), while channel configs remain deployment-level and require the `channels.manage` capability.*
 
-### 1.8 Role × endpoint matrix (proposed)
+### 1.8 Role × endpoint matrix (enforced)
 
-Proposed, not yet enforced (see ADR-009; roles per `07-security.md` §2.4):
+Enforced by the global `TenantGuard` (see ADR-009; roles per `07-security.md` §2.4):
 
 | Endpoint group | Owner | Site-Admin | Operator | Viewer |
 |---|---|---|---|---|
@@ -182,7 +186,7 @@ The MQTT broker (Mosquitto by default; swappable per the platform's modularity p
 | :--- | :--- | :--- | :--- | :--- |
 | `frigate/events` | Frigate NVR | Event Ingest Service | Raw detection event stream (start, update, end) | Pre-tenant ingest path; site resolved at ingest via camera mapping (proposed). |
 | `frigate/stats` | Frigate NVR | Health & Observability Service | System performance, FPS, detector temperatures (ephemeral) | Pre-tenant ingest path; stats carry no tenant data (proposed). |
-| `sentinel/events/processed` | Event Pipeline Worker (BullMQ) | WebSocket Gateway, Home Assistant integration | Processed events with threat scores attached | Gateway forwards only to the owning `site:{id}` room after the membership check (proposed). |
+| `sentinel/events/processed` | Event Pipeline Worker (BullMQ) | WebSocket Gateway, Home Assistant integration | Processed events with threat scores attached | Gateway dual-emits globally and to the owning `site:{id}` room (enforced). |
 | `sentinel/alerts/<camera>` | Notification Engine (M4 mqtt channel) | Home Assistant integration, local automation hubs | Notification-grade alerts per camera, JSON with score + reasons | Same site scoping as notification delivery (proposed). |
 | `sentinel/events/rule_matched` | Rule Engine | Local subscribers (e.g. future Home Assistant integration) | Durable "rule matched" events, published for local consumption (SRS IR-01) | Subscriber ACL must present a site claim matching the rule's site (proposed). |
 | `sentinel/events/face_recognized` | Face Provider | Local subscribers | Durable "face recognized" events | Subscriber ACL must present a site claim matching the profile's site (proposed). |

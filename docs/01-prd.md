@@ -83,7 +83,7 @@ Each story is tagged with the roadmap milestone (see `10-roadmap.md` / charter �
 
 ### 5.6 Multi-user & multitenant (Milestone 4)
 
-Proposed, not yet enforced (see ADR-009; RBAC roles per `07-security.md` §2.4).
+Enforced (see ADR-009; RBAC roles per `07-security.md` §2.4).
 - **US-MT-01**: As a site owner, I want to invite a site-admin for my site so they can manage its cameras, zones, rules, and channels without touching other sites. *(M4)*
 - **US-MT-02**: As an operator, I want to view and acknowledge only my assigned site/cameras so I am never exposed to locations outside my remit. *(M4)*
 - **US-MT-03**: As a viewer, I want read-only access to my assigned cameras with no snapshot export so I can check in without risk of data exfiltration. *(M4)*
