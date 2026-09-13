@@ -5,7 +5,7 @@ mqtt:
   enabled: true
   host: mosquitto
   port: 1883
-  user: sentinel
+  user: frigate
   password: "{FRIGATE_MQTT_PASSWORD}"
 
 go2rtc:

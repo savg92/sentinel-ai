@@ -108,4 +108,6 @@ export const es: Partial<Dict> = {
   'events.row': '{object} @ {camera} — puntuación {score} ({time})',
   'player.mjpegAlt': 'Cámara {id} (MJPEG alternativo)',
   'locale.label': 'Idioma',
+  'site.label': 'ID de sitio',
+  'site.placeholder': 'id de sitio (X-Site-ID)',
 };

@@ -64,10 +64,19 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayInit {
       client.disconnect(true);
       return;
     }
-    if (auth.siteId) {
-      const role = (await this.tenants.roleFor(sub, auth.siteId).catch(() => null)) ?? (await this.tenants.bootstrapRole(sub, auth.siteId).catch(() => null));
-      if (role) void client.join(`site:${auth.siteId}`);
+    // 06-api-spec §1.0 applies to the socket too: no site claim, no frames.
+    // A connection without a valid membership joins nothing and is dropped,
+    // so global broadcasts can never leak another site's events.
+    if (!auth.siteId) {
+      client.disconnect(true);
+      return;
     }
+    const role = (await this.tenants.roleFor(sub, auth.siteId).catch(() => null)) ?? (await this.tenants.bootstrapRole(sub, auth.siteId).catch(() => null));
+    if (!role) {
+      client.disconnect(true);
+      return;
+    }
+    void client.join(`site:${auth.siteId}`);
     client.emit('health:update', this.health.status());
   }
 

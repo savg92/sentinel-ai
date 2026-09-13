@@ -106,4 +106,6 @@ export const en = {
   'events.row': '{object} @ {camera} — score {score} ({time})',
   'player.mjpegAlt': 'Camera {id} (MJPEG fallback)',
   'locale.label': 'Language',
+  'site.label': 'Site ID',
+  'site.placeholder': 'site id (X-Site-ID)',
 } as const;

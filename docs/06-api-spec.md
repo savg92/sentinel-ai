@@ -116,7 +116,7 @@ Enforced by the global `TenantGuard` (see ADR-009; roles per `07-security.md` §
 
 URL: `wss://<host>/socket.io` (fanned out via Redis Pub/Sub per `03-architecture.md` §2.10)
 
-*Tenant scoping (proposed, see ADR-009): clients join `site:{id}` rooms only; the handshake carries a site claim validated against `memberships`, and events fan out solely to the owning site's room — a connection without a valid site claim joins no room.*
+*Tenant scoping (enforced): clients join `site:{id}` rooms only; the handshake carries a mandatory site claim validated against `memberships` — connections without a valid site membership are dropped before receiving any frame, so cross-site reads are impossible even on broadcast events.*
 
 ### 2.1 Server-to-Client Events
 

@@ -10,6 +10,7 @@ gen() { # $1 = file, $2... = command to fill it
 
 gen secrets/db_password.txt openssl rand -base64 32
 gen secrets/redis_password.txt openssl rand -base64 32
+gen secrets/channel_config_key.txt openssl rand -hex 32
 if [ ! -f secrets/database_url.txt ]; then
   echo "postgres://sentinel:$(cat secrets/db_password.txt)@postgres:5432/sentinel_ai" > secrets/database_url.txt
   echo "wrote secrets/database_url.txt"
@@ -31,6 +32,16 @@ if [ ! -f config/mosquitto/passwd ]; then
     echo "WARN: mosquitto-clients not installed — create config/mosquitto/passwd with: mosquitto_passwd -c -b config/mosquitto/passwd sentinel <password-from-secrets/mqtt_url.txt>"
   fi
 fi
+gen secrets/frigate_mqtt_password.txt openssl rand -hex 18
+if [ -f config/mosquitto/passwd ] && command -v mosquitto_passwd >/dev/null 2>&1; then
+  if ! grep -q '^frigate:' config/mosquitto/passwd; then
+    mosquitto_passwd -b config/mosquitto/passwd frigate "$(cat secrets/frigate_mqtt_password.txt)"
+    echo "added frigate MQTT user (frigate/# readwrite only)"
+  else
+    echo "keep frigate MQTT user"
+  fi
+fi
+echo "export FRIGATE_MQTT_PASSWORD for compose: export FRIGATE_MQTT_PASSWORD=\$(cat secrets/frigate_mqtt_password.txt)"
 if [ ! -f secrets/jwt_private_key.pem ]; then
   openssl genrsa -out secrets/jwt_private_key.pem 2048
   openssl rsa -in secrets/jwt_private_key.pem -pubout -out secrets/jwt_public_key.pem

@@ -69,6 +69,8 @@ services:
     image: ghcr.io/blakeblackshear/frigate:stable
     container_name: sentinel_frigate
     shm_size: "1024mb"
+    environment:
+      FRIGATE_MQTT_PASSWORD: ${FRIGATE_MQTT_PASSWORD:?set from secrets/frigate_mqtt_password.txt}
     # /dev/bus/usb (Coral TPU) is only mounted on the Performance profile.
     # On Budget/Recommended profiles without a TPU, omit this device via a
     # docker-compose.<profile>.yml override rather than requiring `privileged: true`
@@ -101,6 +103,7 @@ services:
       JWT_PUBLIC_KEY_FILE: /run/secrets/jwt_public_key
       TELEGRAM_BOT_TOKEN_FILE: /run/secrets/telegram_bot_token
       SMTP_CREDENTIALS_FILE: /run/secrets/smtp_credentials
+      CHANNEL_CONFIG_KEY_FILE: /run/secrets/channel_config_key
       HARDWARE_PROFILE: auto # auto | development | budget | recommended | performance — see FR-HOS-03
     secrets:
       - database_url
@@ -110,6 +113,7 @@ services:
       - jwt_public_key
       - telegram_bot_token
       - smtp_credentials
+      - channel_config_key
     volumes:
       - snapshot_data:/data/snapshots
     depends_on:
@@ -180,3 +184,5 @@ secrets:
     file: ./secrets/telegram_bot_token.txt
   smtp_credentials:
     file: ./secrets/smtp_credentials.txt
+  channel_config_key:
+    file: ./secrets/channel_config_key.txt

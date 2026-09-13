@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSocket } from '../lib/socket';
 import { EventTimeline } from '../components/EventTimeline';
 import { HealthWidget } from '../components/HealthWidget';
@@ -8,11 +8,32 @@ import { LanguageSwitch, useLocale } from '../components/LocaleProvider';
 // M0 dashboard: active cameras (via API), health metrics, realtime event log via WebSocket.
 export default function Home() {
   const [token] = useState('');
-  const { events, health } = useSocket(token);
+  const [siteId, setSiteId] = useState('');
+  const { events, health } = useSocket(token, siteId || undefined);
   const { tr } = useLocale();
+  useEffect(() => {
+    try {
+      setSiteId(localStorage.getItem('sentinel-site') ?? '');
+    } catch {
+      /* private mode */
+    }
+  }, []);
+  const changeSite = (v: string) => {
+    setSiteId(v);
+    try {
+      if (v) localStorage.setItem('sentinel-site', v);
+      else localStorage.removeItem('sentinel-site');
+    } catch {
+      /* private mode */
+    }
+  };
   return (
     <main>
       <LanguageSwitch />
+      <label>
+        {tr('site.label')}{' '}
+        <input placeholder={tr('site.placeholder')} value={siteId} onChange={(e) => changeSite(e.target.value)} style={{ width: 300 }} />
+      </label>
       <h1>{tr('dashboard.title')}</h1>
       <section>
         <h2>{tr('dashboard.health')}</h2>

@@ -97,6 +97,7 @@ One row per string. Class values: nav, heading, label, action, status, error. Cu
 | 83 | `frontend/src/app/rules/page.tsx:107` | "doorbell" (object-type option) | label |
 | 84 | `frontend/src/app/cameras/page.tsx` (source select) | Source label + RTSP/ONVIF/USB/thermal options | label |
 | 85 | `frontend/src/app/cameras/[id]/page.tsx` (PTZ pad) | PTZ title + Up/Down/Left/Right/Stop actions | heading / action |
+| 86 | `frontend/src/app/page.tsx` (site field) | Site ID label + site id placeholder | label |
 | — | `frontend/src/lib/api.ts` | surveyed: no UI strings (comments only) | — |
 | — | `frontend/src/lib/socket.ts` | surveyed: no UI strings (comments only) | — |
 

@@ -11,6 +11,7 @@ import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
 import { DbModule } from '../db/db.module';
 import { readSecret } from '../common/secrets';
+import { decryptConfig, encryptConfig } from '../common/config-crypto';
 import { publishSentinel, publishSite, siteTopic } from '../common/mqtt-pub';
 import { PluginRegistry } from '../plugins/plugins.module';
 import { PluginsModule } from '../plugins/plugins.module';
@@ -159,7 +160,7 @@ export class NotificationsService {
   private async getChannel(channel: string): Promise<ChannelRow> {
     if (this.prisma) {
       const row = await this.prisma.notificationChannel.findUnique({ where: { channel } });
-      if (row) return { channel, enabled: row.enabled, config: (row.config as Record<string, unknown>) ?? {}, threshold: row.threshold };
+      if (row) return { channel, enabled: row.enabled, config: decryptConfig((row.config as Record<string, unknown>) ?? {}), threshold: row.threshold };
     } else {
       const mem = this.memoryChannels.get(channel);
       if (mem) return mem;
@@ -190,14 +191,15 @@ export class NotificationsService {
       const cur = await this.getChannel(channel);
       const merged = { ...cur.config, ...(dto.config ?? {}) };
       if (dto.enabled ?? cur.enabled) this.plugins.validate(channel, merged);
+      const sealed = encryptConfig(merged) as PrismaTypes.InputJsonValue;
       await this.prisma.notificationChannel.upsert({
         where: { channel },
         update: {
           ...(dto.enabled !== undefined ? { enabled: dto.enabled } : {}),
-          ...(dto.config ? { config: dto.config as PrismaTypes.InputJsonValue } : {}),
+          ...(dto.config ? { config: sealed } : {}),
           ...(dto.threshold !== undefined ? { threshold: dto.threshold } : {}),
         },
-        create: { channel, enabled: dto.enabled ?? false, config: (dto.config ?? {}) as PrismaTypes.InputJsonValue, threshold: dto.threshold ?? 70 },
+        create: { channel, enabled: dto.enabled ?? false, config: (dto.config ? sealed : {}) as PrismaTypes.InputJsonValue, threshold: dto.threshold ?? 70 },
       });
     } else {
       const cur = await this.getChannel(channel);
