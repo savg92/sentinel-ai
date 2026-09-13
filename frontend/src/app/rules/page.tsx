@@ -111,6 +111,7 @@ export default function RulesPage() {
           <option value="car">{tr('rules.car')}</option>
           <option value="dog">{tr('rules.dog')}</option>
           <option value="cat">{tr('rules.cat')}</option>
+          <option value="doorbell">{tr('rules.doorbell')}</option>
           <option value="*">{tr('rules.any')}</option>
         </select>
         <select value={cameraId} onChange={(e) => setCameraId(e.target.value)}>

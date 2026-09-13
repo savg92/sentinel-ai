@@ -14,6 +14,7 @@ export default function CamerasPage() {
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [name, setName] = useState('');
   const [rtspUrl, setRtspUrl] = useState('');
+  const [sourceType, setSourceType] = useState('rtsp');
   const { tr } = useLocale();
 
   useEffect(() => {
@@ -25,12 +26,13 @@ export default function CamerasPage() {
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
-    const res = await api('/cameras', { method: 'POST', body: JSON.stringify({ name, rtspUrl }) });
+    const res = await api('/cameras', { method: 'POST', body: JSON.stringify({ name, rtspUrl, sourceType }) });
     if (res.ok) {
       const cam = (await res.json()) as Camera;
       setCameras((c) => [...c, cam]);
       setName('');
       setRtspUrl('');
+      setSourceType('rtsp');
     }
   }
 
@@ -49,6 +51,15 @@ export default function CamerasPage() {
       <form onSubmit={add}>
         <input placeholder={tr('cameras.namePh')} value={name} onChange={(e) => setName(e.target.value)} required />
         <input placeholder={tr('cameras.rtspPh')} value={rtspUrl} onChange={(e) => setRtspUrl(e.target.value)} required />
+        <label>
+          {tr('cameras.sourceLabel')}{' '}
+          <select value={sourceType} onChange={(e) => setSourceType(e.target.value)}>
+            <option value="rtsp">{tr('cameras.sourceRtsp')}</option>
+            <option value="onvif">{tr('cameras.sourceOnvif')}</option>
+            <option value="usb">{tr('cameras.sourceUsb')}</option>
+            <option value="thermal">{tr('cameras.sourceThermal')}</option>
+          </select>
+        </label>
         <button type="submit">{tr('cameras.add')}</button>
       </form>
     </main>

@@ -1,4 +1,5 @@
 'use client';
+import { api } from '../../../lib/api';
 import { WebRTCPlayer } from '../../../components/WebRTCPlayer';
 import { LanguageSwitch, useLocale } from '../../../components/LocaleProvider';
 
@@ -6,6 +7,11 @@ import { LanguageSwitch, useLocale } from '../../../components/LocaleProvider';
 export default function CameraDetail({ params }: { params: { id: string } }) {
   const apiBase = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000/api/v1';
   const { tr } = useLocale();
+
+  async function ptz(action: string) {
+    await api(`/cameras/${params.id}/ptz`, { method: 'POST', body: JSON.stringify({ action }) });
+  }
+
   return (
     <main>
       <LanguageSwitch />
@@ -15,6 +21,20 @@ export default function CameraDetail({ params }: { params: { id: string } }) {
         webrtcUrl={`http://frigate:8555/webrtc?src=${params.id}`}
         mjpegUrl={`${apiBase}/cameras/${params.id}/mjpeg`}
       />
+      <section>
+        <h2>{tr('cameras.ptzTitle')}</h2>
+        <div>
+          <button onClick={() => ptz('up')}>{tr('cameras.ptzUp')}</button>
+        </div>
+        <div>
+          <button onClick={() => ptz('left')}>{tr('cameras.ptzLeft')}</button>
+          <button onClick={() => ptz('stop')}>{tr('cameras.ptzStop')}</button>
+          <button onClick={() => ptz('right')}>{tr('cameras.ptzRight')}</button>
+        </div>
+        <div>
+          <button onClick={() => ptz('down')}>{tr('cameras.ptzDown')}</button>
+        </div>
+      </section>
       <p>{tr('cameras.recordingsNote')}</p>
     </main>
   );

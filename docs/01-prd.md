@@ -95,8 +95,8 @@ Enforced (see ADR-009; RBAC roles per `07-security.md` §2.4).
 
 The following shipped as part of Milestone 4 and are no longer deferred: multi-site management (§5.6 + ADR-009), RBAC and multi-user permissions (§5.6 + ADR-009), multi-factor authentication (`07-security.md` §2.6), plugin system (`ChannelPlugin` registry, ADR-012) over the versioned `/api/v1` public API, and all notification channels (Telegram/Email/Push/SMS/Discord/Slack/MQTT/Webhooks) plus the Home Assistant integration.
 
-Explicitly out of scope — supported camera inputs end at RTSP/ONVIF/USB/smartphone streams, with no commitment to dedicated hardware protocols:
-- Doorbell, PTZ, and thermal camera support (no protocol drivers ship; contributions welcome via the plugin SDK pattern).
+Explicitly out of scope — no protocol drivers ship and none are committed:
+- Multi-host full-Sentinel fleets (see `08-deployment.md` §3.1 for the supported single-host topology with bridged remote Frigate nodes).
 
 ---
 

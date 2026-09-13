@@ -142,11 +142,11 @@ Supported
 * Old Android phones running RTSP server applications
 * Old iPhones where RTSP streaming is available
 
-Future
+Shipped
 
-* Doorbells
-* PTZ cameras
-* Thermal cameras
+* Doorbells (`doorbell` durable event kind end to end)
+* PTZ cameras (ONVIF control plane: `POST /cameras/:id/ptz`, dashboard pad)
+* Thermal cameras (`thermal` source type)
 
 Internally every camera is treated as a Video Source.
 

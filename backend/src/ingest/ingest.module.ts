@@ -11,7 +11,7 @@ import { PIPELINE_QUEUE, PipelineModule, ScoreJob } from '../pipeline/pipeline.m
 import { readSecret } from '../common/secrets';
 
 // Durable vs ephemeral per 02-srs.md FR-EIS-02.
-const DURABLE = new Set(['person', 'car', 'rule_matched', 'notification_sent', 'face_recognized', 'recording_bookmarked']);
+const DURABLE = new Set(['person', 'car', 'dog', 'cat', 'doorbell', 'rule_matched', 'notification_sent', 'face_recognized', 'recording_bookmarked']);
 
 @Injectable()
 export class IngestService implements OnModuleInit, OnModuleDestroy {

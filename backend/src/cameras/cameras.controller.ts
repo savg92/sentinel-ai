@@ -11,10 +11,20 @@ class CreateCameraDto {
   @IsString() @IsOptional() sourceType?: string;
   @IsInt() @Min(1) @IsOptional() retentionDays?: number;
   @IsString() @IsOptional() siteId?: string;
+  @IsString() @IsOptional() onvifHost?: string;
+  @IsInt() @Min(1) @IsOptional() onvifPort?: number;
+  @IsString() @IsOptional() onvifUser?: string;
+  @IsString() @IsOptional() onvifPass?: string;
   @IsInt() @Min(1) @IsOptional() width?: number;
   @IsInt() @Min(1) @IsOptional() height?: number;
   @IsInt() @Min(1) @IsOptional() fps?: number;
   @IsInt() @Min(1) @IsOptional() bitrateKbps?: number;
+}
+
+class PtzDto {
+  @IsString() action!: string;
+  @IsString() @IsOptional() preset?: string;
+  @IsInt() @Min(1) @IsOptional() speed?: number;
 }
 
 @Controller('cameras')
@@ -42,6 +52,10 @@ export class CamerasController {
       sourceType: dto.sourceType ?? 'rtsp',
       retentionDays: dto.retentionDays ?? 90,
       siteId: dto.siteId ?? siteId,
+      onvifHost: dto.onvifHost ?? null,
+      onvifPort: dto.onvifPort ?? null,
+      onvifUser: dto.onvifUser ?? null,
+      onvifPass: dto.onvifPass ?? null,
       width: dto.width ?? null,
       height: dto.height ?? null,
       fps: dto.fps ?? null,
@@ -81,5 +95,13 @@ export class CamerasController {
   @Get(':id/storage-estimate') async storage(@SiteId() siteId: string, @Param('id') id: string) {
     await this.inSite(id, siteId);
     return this.cameras.storageEstimate(id);
+  }
+
+  @Post(':id/ptz')
+  @RequireCapability('cameras.manage')
+  async ptz(@SiteId() siteId: string, @Param('id') id: string, @Body() dto: PtzDto) {
+    const res = await this.cameras.ptz(id, dto.action as 'up' | 'down' | 'left' | 'right' | 'stop' | 'preset', { preset: dto.preset, speed: dto.speed }, siteId);
+    this.audit.record('camera.ptz', 'camera', undefined, siteId);
+    return res;
   }
 }

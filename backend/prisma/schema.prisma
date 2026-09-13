@@ -25,7 +25,12 @@ model Camera {
   height      Int?     @map("height")
   fps         Int?     @map("fps")
   bitrateKbps Int?     @map("bitrate_kbps")
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  // M4 ONVIF control plane (06-api-spec §1.2); onvifPass is write-only, never serialized.
+  onvifHost String? @map("onvif_host") @db.VarChar(255)
+  onvifPort Int?    @map("onvif_port")
+  onvifUser String? @map("onvif_user") @db.VarChar(100)
+  onvifPass String? @map("onvif_pass") @db.VarChar(255)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@map("cameras")
 }

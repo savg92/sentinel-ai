@@ -94,6 +94,9 @@ One row per string. Class values: nav, heading, label, action, status, error. Cu
 | 80 | `frontend/src/app/events/[id]/page.tsx:42` | "Bookmarked — exempt from retention pruning." / "Bookmark failed ({status})." | status / error |
 | 81 | `frontend/src/app/events/[id]/page.tsx:60` | "{type} — dwell {dwell}s, {cross} crossings ({at})" | status |
 | 82 | `frontend/src/app/login/page.tsx` (MFA step) | Two-factor code prompt, 6-digit placeholder, verify action, mapped "Invalid credentials." | label / action / error |
+| 83 | `frontend/src/app/rules/page.tsx:107` | "doorbell" (object-type option) | label |
+| 84 | `frontend/src/app/cameras/page.tsx` (source select) | Source label + RTSP/ONVIF/USB/thermal options | label |
+| 85 | `frontend/src/app/cameras/[id]/page.tsx` (PTZ pad) | PTZ title + Up/Down/Left/Right/Stop actions | heading / action |
 | — | `frontend/src/lib/api.ts` | surveyed: no UI strings (comments only) | — |
 | — | `frontend/src/lib/socket.ts` | surveyed: no UI strings (comments only) | — |
 

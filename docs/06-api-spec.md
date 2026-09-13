@@ -32,6 +32,7 @@ Enforced by the global `TenantGuard` (see ADR-009). Every site-scoped request ca
 | `GET` | `/cameras/:id/stream` | Get go2rtc WebRTC SDP configuration for direct streaming (MJPEG fallback if WebRTC unavailable) | Yes |
 | `GET` | `/cameras/:id/recordings` | Proxy/link to Frigate-managed recordings for a given time range (`from`, `to`) — playback (FR-API-04) | Yes |
 | `GET` | `/cameras/:id/storage-estimate` | Estimated storage usage/runway based on resolution, bitrate, and `retention_days` (FR-STORE-01) | Yes |
+| `POST` | `/cameras/:id/ptz` | Drive a PTZ-capable ONVIF camera (`action`: up/down/left/right/stop/preset) — 400 without ONVIF control-plane details | Yes |
 
 *Tenant scoping (enforced): all §1.2 routes require `X-Site-ID` membership; camera rows resolve only within the header's site (`403 site_forbidden` otherwise).*
 

@@ -75,6 +75,7 @@ Management commands mirror `06-api-spec.md` §§1.2–1.4, §1.6 (profiles), and
   - `sentinel cameras create --name <name> --rtsp <url> --site <site-id>` — register a camera, provisioned in Frigate without manual config edits (mirrors `POST /cameras`).
   - `sentinel cameras update <id> [--name/--retention-days] --site <site-id>` (mirrors `PUT /cameras/:id`).
   - `sentinel cameras remove <id> --site <site-id> --confirm` — remove a camera; existing Frigate recordings are kept (mirrors `DELETE /cameras/:id`).
+  - `sentinel cameras ptz <id> --action <up|down|left|right|stop|preset> [--preset] [--speed] --site <site-id>` — drive a PTZ-capable ONVIF camera (mirrors `POST /cameras/:id/ptz`).
 
   ```console
   $ sentinel cameras create --name porch --rtsp rtsp://cam1/stream --site home

@@ -1,8 +1,9 @@
-import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { Camera as CameraRow } from '@prisma/client';
 import { redactRtsp } from '../common/secrets';
 import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
+import { ptzRequest, type PtzAction } from './onvif-ptz';
 import { siteForbidden } from '../tenant/tenant.module';
 
 export interface Camera {
@@ -13,6 +14,9 @@ export interface Camera {
   sourceType: string;
   retentionDays: number;
   siteId?: string | null;
+  onvifHost?: string | null;
+  onvifPort?: number | null;
+  onvifUser?: string | null;
   width?: number | null;
   height?: number | null;
   fps?: number | null;
@@ -27,6 +31,9 @@ const toCamera = (e: CameraRow): Camera => ({
   sourceType: e.sourceType,
   retentionDays: e.retentionDays,
   siteId: e.siteId,
+  onvifHost: e.onvifHost,
+  onvifPort: e.onvifPort,
+  onvifUser: e.onvifUser,
   width: e.width,
   height: e.height,
   fps: e.fps,
@@ -63,7 +70,7 @@ export class CamerasService {
     return all.map((c) => ({ ...c, rtspUrl: redactRtsp(c.rtspUrl) }));
   }
 
-  async create(dto: Omit<Camera, 'id'> & { id?: string }): Promise<Camera> {
+  async create(dto: Omit<Camera, 'id'> & { id?: string; onvifPass?: string | null }): Promise<Camera> {
     let cam: Camera;
     if (this.prisma) {
       cam = toCamera(
@@ -75,6 +82,10 @@ export class CamerasService {
             sourceType: dto.sourceType,
             retentionDays: dto.retentionDays,
             siteId: dto.siteId ?? null,
+            onvifHost: dto.onvifHost ?? null,
+            onvifPort: dto.onvifPort ?? null,
+            onvifUser: dto.onvifUser ?? null,
+            onvifPass: dto.onvifPass ?? null,
             width: dto.width ?? null,
             height: dto.height ?? null,
             fps: dto.fps ?? null,
@@ -93,7 +104,7 @@ export class CamerasService {
     return { ...cam, rtspUrl: redactRtsp(cam.rtspUrl) };
   }
 
-  async update(id: string, dto: Partial<Camera>, siteId?: string): Promise<Camera | null> {
+  async update(id: string, dto: Partial<Camera> & { onvifPass?: string | null }, siteId?: string): Promise<Camera | null> {
     if (this.prisma) {
       const row = await this.prisma.camera.findUnique({ where: { id } });
       // Cross-site ids are 403 site_forbidden, never 404 masking (06-api-spec §1.0).
@@ -107,6 +118,10 @@ export class CamerasService {
             ...(dto.rtspUrl ? { rtspUrl: dto.rtspUrl } : {}),
             ...(dto.sourceType ? { sourceType: dto.sourceType } : {}),
             ...(dto.retentionDays ? { retentionDays: dto.retentionDays } : {}),
+            ...(dto.onvifHost !== undefined ? { onvifHost: dto.onvifHost } : {}),
+            ...(dto.onvifPort !== undefined ? { onvifPort: dto.onvifPort } : {}),
+            ...(dto.onvifUser !== undefined ? { onvifUser: dto.onvifUser } : {}),
+            ...(dto.onvifPass !== undefined ? { onvifPass: dto.onvifPass } : {}),
           },
         });
         return { ...toCamera(row), rtspUrl: redactRtsp(row.rtspUrl ?? '') };
@@ -170,8 +185,27 @@ export class CamerasService {
     return { cameraId: id, from, to, url: `${process.env.FRIGATE_URL ?? 'http://frigate:5000'}/vod/${id}?from=${from}&to=${to}` };
   }
 
-  async storageEstimate(id: string) {
-    const cam = await this.findById(id);
+  /** Drive a PTZ-capable ONVIF camera (06-api-spec §1.2); throws 400 without ONVIF details. */
+  async ptz(id: string, action: PtzAction, opts: { preset?: string; speed?: number } = {}, siteId?: string): Promise<{ cameraId: string; action: PtzAction }> {
+    const actions: PtzAction[] = ['up', 'down', 'left', 'right', 'stop', 'preset'];
+    if (!actions.includes(action)) throw new BadRequestException(`unknown ptz action: ${action}`);
+    if (this.prisma) {
+      const row = await this.prisma.camera.findUnique({ where: { id } });
+      if (!row) throw new BadRequestException('unknown camera');
+      if (siteId && row.siteId && row.siteId !== siteId) siteForbidden();
+      if (!row.onvifHost) throw new BadRequestException('camera has no ONVIF control-plane configured');
+      await ptzRequest(
+        { host: row.onvifHost, port: row.onvifPort ?? undefined, username: row.onvifUser ?? undefined, password: row.onvifPass ?? undefined },
+        action,
+        opts.preset,
+        opts.speed,
+      );
+      return { cameraId: id, action };
+    }
+    throw new BadRequestException('ptz requires Postgres-backed camera records');
+  }
+
+  async storageEstimate(id: string) {    const cam = await this.findById(id);
     const retentionDays = cam?.retentionDays ?? 90;
     const { kbps, assumed } = effectiveBitrateKbps(cam ?? {});
     const estimatedGb = estimateStorageGb(kbps, retentionDays);

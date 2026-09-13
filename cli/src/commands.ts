@@ -63,6 +63,10 @@ export const ops: Record<string, (ctx: Ctx, a: Args) => Promise<unknown>> = {
     need(a, 'id');
     return req(ctx, 'DELETE', `/cameras/${encodeURIComponent(a.id as string)}`);
   },
+  cameras_ptz: (ctx, a) => {
+    need(a, 'id', 'action');
+    return req(ctx, 'POST', `/cameras/${encodeURIComponent(a.id as string)}/ptz`, { action: a.action, preset: a.preset, speed: a.speed ? Number(a.speed) : undefined });
+  },
   zones_list: (ctx, a) => {
     need(a, 'camera');
     return req(ctx, 'GET', `/cameras/${encodeURIComponent(a.camera as string)}/zones`);
@@ -153,6 +157,7 @@ export const cliIndex: Record<string, string> = {
   'cameras create': 'cameras_create',
   'cameras update': 'cameras_update',
   'cameras delete': 'cameras_delete',
+  'cameras ptz': 'cameras_ptz',
   'zones list': 'zones_list',
   'zones create': 'zones_create',
   'zones update': 'zones_update',
@@ -197,6 +202,7 @@ export const TOOL_DESCRIPTIONS: Record<string, string> = {
   cameras_create: 'Register a camera',
   cameras_update: 'Update a camera',
   cameras_delete: 'Remove a camera (destructive)',
+  cameras_ptz: 'Drive a PTZ-capable ONVIF camera',
   zones_list: 'List zones for a camera',
   zones_create: 'Create a zone',
   zones_update: 'Update a zone',
