@@ -6,6 +6,7 @@ import Redis from 'ioredis';
 import type { Server, Socket } from 'socket.io';
 import { AuthModule } from '../auth/auth.module';
 import { readSecret } from '../common/secrets';
+import { TenantModule, TenantService } from '../tenant/tenant.module';
 import * as fs from 'fs';
 
 function publicKey(): string {
@@ -16,13 +17,19 @@ function publicKey(): string {
 
 // WS fan-out via Redis Pub/Sub (03-architecture.md §2.10) so every backend
 // replica pushes to the same clients. Handshake requires a valid access token
-// in `auth` (never query string, 07-security.md §2.2).
+// in `auth` (never query string, 07-security.md §2.2). A client that also sends
+// `auth.siteId` for a site it belongs to joins the `site:{id}` room and
+// receives per-site copies of event/threat/face/notification frames
+// (06-api-spec.md §2); global frames keep flowing so existing clients are unaffected.
 @WebSocketGateway({ cors: { origin: (process.env.CORS_ORIGINS ?? 'https://sentinel.local').split(',') } })
 export class RealtimeGateway implements OnGatewayConnection, OnGatewayInit {
   private readonly log = new Logger(RealtimeGateway.name);
   @WebSocketServer() server!: Server;
 
-  constructor(private readonly jwt: JwtService) {}
+  constructor(
+    private readonly jwt: JwtService,
+    private readonly tenants: TenantService,
+  ) {}
 
   afterInit(server: Server) {
     if (process.env.SKIP_REDIS === '1') return;
@@ -38,24 +45,62 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayInit {
   }
 
   async handleConnection(client: Socket) {
-    const token = (client.handshake.auth as { token?: string } | undefined)?.token;
-    if (!token) {
+    const auth = (client.handshake.auth as { token?: string; siteId?: string } | undefined) ?? {};
+    if (!auth.token) {
       client.disconnect(true);
       return;
     }
+    let sub = '';
     try {
-      await this.jwt.verifyAsync(token, { publicKey: publicKey(), algorithms: ['RS256'] });
+      const payload = (await this.jwt.verifyAsync(auth.token, { publicKey: publicKey(), algorithms: ['RS256'] })) as { sub?: string };
+      sub = payload?.sub ?? '';
     } catch {
       client.disconnect(true);
+      return;
+    }
+    if (!sub) {
+      client.disconnect(true);
+      return;
+    }
+    if (auth.siteId) {
+      const role = (await this.tenants.roleFor(sub, auth.siteId).catch(() => null)) ?? (await this.tenants.bootstrapRole(sub, auth.siteId).catch(() => null));
+      if (role) void client.join(`site:${auth.siteId}`);
     }
   }
 
-  emitEventNew(payload: unknown) { this.server?.emit('event:new', payload); }
-  emitThreatAlert(payload: unknown) { this.server?.emit('threat:alert', payload); }
-  emitFaceRecognition(payload: unknown) { this.server?.emit('face:recognition', payload); }
-  emitNotificationSent(payload: unknown) { this.server?.emit('notification:sent', payload); }
+  private toSite(payload: unknown): void {
+    const cameraId = (payload as { cameraId?: string } | null)?.cameraId;
+    if (!cameraId || !this.server) return;
+    void this.tenants
+      .siteForCamera(cameraId)
+      .then((siteId) => {
+        if (siteId) this.server.to(`site:${siteId}`).emit('event:new', payload);
+      })
+      .catch(() => null);
+  }
+
+  emitToSite(siteId: string, event: string, payload: unknown) {
+    this.server?.to(`site:${siteId}`).emit(event, payload);
+  }
+
+  emitEventNew(payload: unknown) {
+    this.server?.emit('event:new', payload);
+    this.toSite(payload);
+  }
+  emitThreatAlert(payload: unknown) {
+    this.server?.emit('threat:alert', payload);
+    this.toSite(payload);
+  }
+  emitFaceRecognition(payload: unknown) {
+    this.server?.emit('face:recognition', payload);
+    this.toSite(payload);
+  }
+  emitNotificationSent(payload: unknown) {
+    this.server?.emit('notification:sent', payload);
+    this.toSite(payload);
+  }
   emitHealthUpdate(payload: unknown) { this.server?.emit('health:update', payload); }
 }
 
-@Module({ imports: [AuthModule], providers: [RealtimeGateway], exports: [RealtimeGateway] })
+@Module({ imports: [AuthModule, TenantModule], providers: [RealtimeGateway], exports: [RealtimeGateway] })
 export class RealtimeModule {}

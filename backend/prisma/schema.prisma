@@ -19,6 +19,7 @@ model Camera {
   rtspUrl       String?  @map("rtsp_url") @db.VarChar(500)
   sourceType    String   @default("rtsp") @map("source_type") @db.VarChar(30)
   retentionDays Int      @default(90) @map("retention_days")
+  siteId        String?  @map("site_id") @db.Uuid
   // Capture-time characteristics for FR-STORE-01 estimates; null = defaults assumed.
   width       Int?     @map("width")
   height      Int?     @map("height")
@@ -43,6 +44,7 @@ model User {
 model AuditEntry {
   id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   userId     String?  @map("user_id") @db.Uuid
+  siteId     String?  @map("site_id") @db.Uuid
   action     String   @db.VarChar(100)
   targetType String?  @map("target_type") @db.VarChar(50)
   targetId   String?  @map("target_id") @db.Uuid
@@ -87,6 +89,7 @@ model Zone {
 model Rule {
   id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name           String    @db.VarChar(100)
+  siteId         String?   @map("site_id") @db.Uuid
   cameraId       String?   @map("camera_id") @db.Uuid
   zoneId         String?   @map("zone_id") @db.Uuid
   objectType     String    @map("object_type") @db.VarChar(50)
@@ -151,6 +154,7 @@ model FaceProfile {
   name         String    @db.VarChar(100)
   role         String    @default("visitor") @db.VarChar(50)
   identityTier String    @default("unknown") @map("identity_tier") @db.VarChar(20)
+  siteId       String?  @map("site_id") @db.Uuid
   notes        String?
   firstSeen    DateTime? @map("first_seen") @db.Timestamptz(6)
   lastSeen     DateTime? @map("last_seen") @db.Timestamptz(6)
@@ -184,6 +188,33 @@ model FaceRecognition {
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@map("face_recognitions")
+}
+
+// M4 multitenancy — shared schema + site_id + RLS (ADR-009, 05-data-model.md §6).
+model Site {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  org       String   @default("default") @db.VarChar(100)
+  name      String   @db.VarChar(100)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("sites")
+}
+
+model Membership {
+  userId   String @map("user_id") @db.Uuid
+  siteId   String @map("site_id") @db.Uuid
+  rbacRole String @map("rbac_role") @db.VarChar(20)
+
+  @@id([userId, siteId])
+  @@map("memberships")
+}
+
+model Permission {
+  role       String @db.VarChar(20)
+  capability String @db.VarChar(100)
+
+  @@id([role, capability])
+  @@map("permissions")
 }
 
 // M1 outbound channel configs (06-api-spec.md §1.7). Secrets (bot tokens,

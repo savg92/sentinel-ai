@@ -14,6 +14,8 @@ import { PipelineModule } from './pipeline/pipeline.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { RetentionModule } from './retention/retention.module';
 import { RulesModule } from './rules/rules.module';
+import { TenantModule } from './tenant/tenant.module';
+import { TenantGuard } from './tenant/tenant.module';
 import { ZonesModule } from './zones/zones.module';
 import { AuditModule } from './audit/audit.module';
 
@@ -34,10 +36,12 @@ import { AuditModule } from './audit/audit.module';
     ZonesModule,
     NotificationsModule,
     AuditModule,
+    TenantModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: TenantGuard },
   ],
 })
 export class AppModule {}

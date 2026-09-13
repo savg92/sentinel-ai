@@ -12,6 +12,8 @@ import type { Prisma } from '../db/db.module';
 import { DbModule } from '../db/db.module';
 import { readSecret } from '../common/secrets';
 import { publishSentinel } from '../common/mqtt-pub';
+import { SiteId } from '../tenant/site-id';
+import { RequireCapability } from '../tenant/tenant.module';
 
 export const NOTIFY_QUEUE = 'NOTIFY_QUEUE';
 export const NOTIFY_CONNECTION = 'NOTIFY_CONNECTION';
@@ -131,10 +133,20 @@ export class NotificationsService {
     return this.channels();
   }
 
-  async history(filters: { camera?: string; channel?: string }) {
+  async history(filters: { camera?: string; channel?: string; siteId?: string }) {
     if (!this.prisma) return [];
+    let cameraIds: string[] | undefined;
+    if (filters.siteId) {
+      const cams = await this.prisma.camera.findMany({ where: { siteId: filters.siteId }, select: { id: true } });
+      cameraIds = cams.map((c) => c.id);
+      if (filters.camera && !cameraIds.includes(filters.camera)) return [];
+    }
     return this.prisma.notification.findMany({
-      where: { ...(filters.camera ? { cameraId: filters.camera } : {}), ...(filters.channel ? { channel: filters.channel } : {}) },
+      where: {
+        ...(filters.camera ? { cameraId: filters.camera } : {}),
+        ...(cameraIds && !filters.camera ? { cameraId: { in: cameraIds } } : {}),
+        ...(filters.channel ? { channel: filters.channel } : {}),
+      },
       orderBy: { sentAt: 'desc' },
       take: 200,
     });
@@ -348,17 +360,19 @@ export class NotificationsController {
   }
 
   @Put('channels/:channel')
+  @RequireCapability('channels.manage')
   configure(@Param('channel') channel: string, @Body() dto: ConfigureDto) {
     return this.notifications.configure(channel, dto);
   }
 
   @Post('channels/:channel/test')
+  @RequireCapability('channels.manage')
   test(@Param('channel') channel: string) {
     return this.notifications.testSend(channel);
   }
 
-  @Get() history(@Query('camera') camera?: string, @Query('channel') channel?: string) {
-    return this.notifications.history({ camera, channel });
+  @Get() history(@SiteId() siteId: string, @Query('camera') camera?: string, @Query('channel') channel?: string) {
+    return this.notifications.history({ camera, channel, siteId });
   }
 }
 

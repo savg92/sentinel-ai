@@ -1,5 +1,6 @@
 import { Controller, Get, Injectable, Module } from '@nestjs/common';
 import * as os from 'os';
+import { NoSite } from '../tenant/tenant.module';
 
 export type HardwareProfile = 'development' | 'budget' | 'recommended' | 'performance';
 
@@ -44,8 +45,8 @@ export class HealthService {
 export class HealthController {
   constructor(private readonly health: HealthService) {}
 
-  @Get('health') healthCheck() { return this.health.status(); }
-  @Get('hardware-profile') hardwareProfile() { return this.health.profile(); }
+  @Get('health') @NoSite() healthCheck() { return this.health.status(); }
+  @Get('hardware-profile') @NoSite() hardwareProfile() { return this.health.profile(); }
 }
 
 @Module({ controllers: [HealthController], providers: [HealthService], exports: [HealthService] })

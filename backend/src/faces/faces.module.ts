@@ -10,6 +10,8 @@ import { AuditModule } from '../audit/audit.module';
 import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
 import { DbModule } from '../db/db.module';
+import { SiteId } from '../tenant/site-id';
+import { RequireCapability, siteForbidden } from '../tenant/tenant.module';
 
 export const FACE_ROLES = ['family', 'friend', 'service', 'unknown', 'visitor'] as const;
 
@@ -73,19 +75,32 @@ export class FacesService {
     return `[${embedding.join(',')}]`;
   }
 
-  async listProfiles() {
-    return this.requireDb().faceProfile.findMany({ orderBy: { createdAt: 'desc' } });
+  async listProfiles(siteId?: string) {
+    return this.requireDb().faceProfile.findMany({
+      where: siteId ? { siteId } : {},
+      orderBy: { createdAt: 'desc' },
+    });
   }
 
-  async createProfile(dto: { name: string; role?: string; notes?: string }) {
+  async createProfile(dto: { name: string; role?: string; notes?: string; siteId?: string }, headerSiteId?: string) {
     const prisma = this.requireDb();
     const role = dto.role ?? 'unknown';
     if (!FACE_ROLES.includes(role as (typeof FACE_ROLES)[number])) throw new Error(`unknown role: ${role}`);
-    return prisma.faceProfile.create({ data: { name: dto.name, role, identityTier: identityTierFor(role), notes: dto.notes ?? null } });
+    return prisma.faceProfile.create({
+      data: { name: dto.name, role, identityTier: identityTierFor(role), siteId: dto.siteId ?? headerSiteId ?? null, notes: dto.notes ?? null },
+    });
   }
 
-  async updateProfile(id: string, dto: { name?: string; role?: string; notes?: string }) {
+  private async checkProfileSite(id: string, siteId?: string) {
+    if (!siteId) return;
     const prisma = this.requireDb();
+    const profile = await prisma.faceProfile.findUnique({ where: { id } });
+    if (profile && profile.siteId && profile.siteId !== siteId) siteForbidden();
+  }
+
+  async updateProfile(id: string, dto: { name?: string; role?: string; notes?: string }, siteId?: string) {
+    const prisma = this.requireDb();
+    await this.checkProfileSite(id, siteId);
     if (dto.role && !FACE_ROLES.includes(dto.role as (typeof FACE_ROLES)[number])) throw new Error(`unknown role: ${dto.role}`);
     try {
       return await prisma.faceProfile.update({
@@ -101,9 +116,10 @@ export class FacesService {
     }
   }
 
-  async deleteProfile(id: string) {
+  async deleteProfile(id: string, siteId?: string) {
     // Enrolled embeddings cascade per FK; recognitions keep history with profile set null.
     const prisma = this.requireDb();
+    await this.checkProfileSite(id, siteId);
     await prisma.faceRecognition.updateMany({ where: { profileId: id }, data: { profileId: null } });
     await prisma.faceProfile.delete({ where: { id } }).catch(() => null);
     return { id, deleted: true };
@@ -124,8 +140,19 @@ export class FacesService {
     return { profileId, snapshotPath, qualityScore: best.qualityScore };
   }
 
-  async unassigned() {
-    return this.requireDb().faceRecognition.findMany({ where: { profileId: null }, orderBy: { createdAt: 'desc' }, take: 100 });
+  async unassigned(siteId?: string) {
+    const prisma = this.requireDb();
+    if (!siteId) return prisma.faceRecognition.findMany({ where: { profileId: null }, orderBy: { createdAt: 'desc' }, take: 100 });
+    const cams = await prisma.camera.findMany({ where: { siteId }, select: { id: true } });
+    const cameraIds = cams.map((c) => c.id);
+    const evts = await prisma.persistedEvent.findMany({ where: { cameraId: { in: cameraIds } }, select: { id: true, frigateEventId: true }, take: 500 });
+    const eventKeys = new Set<string>();
+    for (const e of evts) {
+      eventKeys.add(e.id);
+      eventKeys.add(e.frigateEventId);
+    }
+    const rows = await prisma.faceRecognition.findMany({ where: { profileId: null }, orderBy: { createdAt: 'desc' }, take: 200 });
+    return rows.filter((r) => eventKeys.has(r.eventId));
   }
 
   /** Identify a snapshot: extract → pgvector HNSW cosine match (FR-FRS-04) → auto-assign or queue. */
@@ -162,8 +189,9 @@ export class FacesService {
     return { status: 'unassigned', recognitionId: row.id, profileId: null, similarity: match?.similarity ?? null };
   }
 
-  async assign(recognitionId: string, profileId: string) {
+  async assign(recognitionId: string, profileId: string, siteId?: string) {
     const prisma = this.requireDb();
+    await this.checkProfileSite(profileId, siteId);
     try {
       const row = await prisma.faceRecognition.update({ where: { id: recognitionId }, data: { profileId } });
       await this.updateVisitorHistory(profileId);
@@ -182,8 +210,9 @@ export class FacesService {
   }
 
   /** Visitor history per identity (FR-FRS-06): first/last seen + visit count. */
-  async history(profileId: string) {
+  async history(profileId: string, siteId?: string) {
     const prisma = this.requireDb();
+    await this.checkProfileSite(profileId, siteId);
     const profile = await prisma.faceProfile.findUnique({ where: { id: profileId } });
     if (!profile) return null;
     const recent = await prisma.faceRecognition.findMany({ where: { profileId }, orderBy: { createdAt: 'desc' }, take: 50 });
@@ -208,6 +237,7 @@ export class FacesService {
 class CreateProfileDto {
   @IsString() name!: string;
   @IsString() @IsOptional() role?: string;
+  @IsString() @IsOptional() siteId?: string;
   @IsString() @IsOptional() notes?: string;
 }
 
@@ -222,42 +252,46 @@ export class FacesController {
     private readonly audit: AuditService,
   ) {}
 
-  @Get('profiles') profiles() {
-    return this.faces.listProfiles();
+  @Get('profiles') profiles(@SiteId() siteId: string) {
+    return this.faces.listProfiles(siteId);
   }
 
   @Post('profiles')
-  async createProfile(@Body() dto: CreateProfileDto) {
-    const profile = await this.faces.createProfile(dto);
-    this.audit.record('face_profile.enroll', 'face_profile', undefined);
+  @RequireCapability('faces.manage')
+  async createProfile(@SiteId() siteId: string, @Body() dto: CreateProfileDto) {
+    const profile = await this.faces.createProfile(dto, siteId);
+    this.audit.record('face_profile.enroll', 'face_profile', undefined, siteId);
     return profile;
   }
 
   @Put('profiles/:id')
-  updateProfile(@Param('id') id: string, @Body() dto: Partial<CreateProfileDto>) {
-    return this.faces.updateProfile(id, dto);
+  @RequireCapability('faces.manage')
+  updateProfile(@SiteId() siteId: string, @Param('id') id: string, @Body() dto: Partial<CreateProfileDto>) {
+    return this.faces.updateProfile(id, dto, siteId);
   }
 
   @Delete('profiles/:id')
-  deleteProfile(@Param('id') id: string) {
-    return this.faces.deleteProfile(id);
+  @RequireCapability('faces.manage')
+  deleteProfile(@SiteId() siteId: string, @Param('id') id: string) {
+    return this.faces.deleteProfile(id, siteId);
   }
 
   @Post('profiles/:id/enroll')
+  @RequireCapability('faces.manage')
   @UseInterceptors(FileInterceptor('image'))
-  enroll(@Param('id') id: string, @UploadedFile() file?: { buffer: Buffer }) {
+  enroll(@SiteId() siteId: string, @Param('id') id: string, @UploadedFile() file?: { buffer: Buffer }) {
     if (!file) throw new UnprocessableEntityException('multipart field "image" is required');
     const res = this.faces.enroll(id, file.buffer);
-    this.audit.record('face_profile.enroll', 'face_profile', undefined);
+    this.audit.record('face_profile.enroll', 'face_profile', undefined, siteId);
     return res;
   }
 
-  @Get('profiles/:id/history') history(@Param('id') id: string) {
-    return this.faces.history(id);
+  @Get('profiles/:id/history') history(@SiteId() siteId: string, @Param('id') id: string) {
+    return this.faces.history(id, siteId);
   }
 
-  @Get('unassigned') unassigned() {
-    return this.faces.unassigned();
+  @Get('unassigned') unassigned(@SiteId() siteId: string) {
+    return this.faces.unassigned(siteId);
   }
 
   @Post('recognitions')
@@ -268,16 +302,18 @@ export class FacesController {
   }
 
   @Post('recognitions/:id/assign')
-  async assign(@Param('id') id: string, @Body() dto: AssignDto) {
-    const row = await this.faces.assign(id, dto.profileId);
-    this.audit.record('face.assign', 'face_recognition', undefined);
+  @RequireCapability('faces.manage')
+  async assign(@SiteId() siteId: string, @Param('id') id: string, @Body() dto: AssignDto) {
+    const row = await this.faces.assign(id, dto.profileId, siteId);
+    this.audit.record('face.assign', 'face_recognition', undefined, siteId);
     return row;
   }
 
   @Post('recognitions/:id/reject')
-  async reject(@Param('id') id: string) {
+  @RequireCapability('faces.manage')
+  async reject(@SiteId() siteId: string, @Param('id') id: string) {
     const res = await this.faces.reject(id);
-    this.audit.record('face.reject', 'face_recognition', undefined);
+    this.audit.record('face.reject', 'face_recognition', undefined, siteId);
     return res;
   }
 }

@@ -3,6 +3,7 @@ import type { Camera as CameraRow } from '@prisma/client';
 import { redactRtsp } from '../common/secrets';
 import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
+import { siteForbidden } from '../tenant/tenant.module';
 
 export interface Camera {
   id: string;
@@ -11,6 +12,7 @@ export interface Camera {
   rtspUrl: string;
   sourceType: string;
   retentionDays: number;
+  siteId?: string | null;
   width?: number | null;
   height?: number | null;
   fps?: number | null;
@@ -24,6 +26,7 @@ const toCamera = (e: CameraRow): Camera => ({
   rtspUrl: e.rtspUrl ?? '',
   sourceType: e.sourceType,
   retentionDays: e.retentionDays,
+  siteId: e.siteId,
   width: e.width,
   height: e.height,
   fps: e.fps,
@@ -53,8 +56,10 @@ export class CamerasService {
 
   constructor(@Optional() @Inject(PRISMA) private readonly prisma: Prisma) {}
 
-  async list(): Promise<Camera[]> {
-    const all = this.prisma ? (await this.prisma.camera.findMany()).map(toCamera) : [...this.memory.values()];
+  async list(siteId?: string): Promise<Camera[]> {
+    const all = this.prisma
+      ? (await this.prisma.camera.findMany({ where: siteId ? { siteId } : {} })).map(toCamera)
+      : [...this.memory.values()].filter((c) => !siteId || !c.siteId || c.siteId === siteId);
     return all.map((c) => ({ ...c, rtspUrl: redactRtsp(c.rtspUrl) }));
   }
 
@@ -69,6 +74,7 @@ export class CamerasService {
             rtspUrl: dto.rtspUrl,
             sourceType: dto.sourceType,
             retentionDays: dto.retentionDays,
+            siteId: dto.siteId ?? null,
             width: dto.width ?? null,
             height: dto.height ?? null,
             fps: dto.fps ?? null,
@@ -87,8 +93,12 @@ export class CamerasService {
     return { ...cam, rtspUrl: redactRtsp(cam.rtspUrl) };
   }
 
-  async update(id: string, dto: Partial<Camera>): Promise<Camera | null> {
+  async update(id: string, dto: Partial<Camera>, siteId?: string): Promise<Camera | null> {
     if (this.prisma) {
+      const row = await this.prisma.camera.findUnique({ where: { id } });
+      // Cross-site ids are 403 site_forbidden, never 404 masking (06-api-spec §1.0).
+      if (!row) return null;
+      if (siteId && row.siteId && row.siteId !== siteId) siteForbidden();
       try {
         const row = await this.prisma.camera.update({
           where: { id },
@@ -111,10 +121,17 @@ export class CamerasService {
     return { ...next, rtspUrl: redactRtsp(next.rtspUrl) };
   }
 
-  async remove(id: string): Promise<{ id: string; deleted: boolean }> {
+  async remove(id: string, siteId?: string): Promise<{ id: string; deleted: boolean }> {
     // Never deletes Frigate recordings — only the Sentinel-side registration.
-    if (this.prisma) await this.prisma.camera.delete({ where: { id } }).catch(() => null);
-    else this.memory.delete(id);
+    if (this.prisma) {
+      const row = await this.prisma.camera.findUnique({ where: { id } });
+      if (row && siteId && row.siteId && row.siteId !== siteId) siteForbidden();
+      await this.prisma.camera.delete({ where: { id } }).catch(() => null);
+    } else {
+      const cur = this.memory.get(id);
+      if (cur && siteId && cur.siteId && cur.siteId !== siteId) siteForbidden();
+      this.memory.delete(id);
+    }
     return { id, deleted: true };
   }
 

@@ -6,6 +6,8 @@ import { AuditModule } from '../audit/audit.module';
 import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
 import { DbModule } from '../db/db.module';
+import { SiteId } from '../tenant/site-id';
+import { RequireCapability, siteForbidden } from '../tenant/tenant.module';
 import type { RuleLike } from './rule-eval';
 
 const toTime = (d: Date | null): string | null => {
@@ -32,6 +34,7 @@ class CreateRuleDto {
   @IsString() name!: string;
   @IsString() @IsOptional() cameraId?: string;
   @IsString() @IsOptional() zoneId?: string;
+  @IsString() @IsOptional() siteId?: string;
   @IsString() objectType!: string;
   @IsString() @IsOptional() timeStart?: string;
   @IsString() @IsOptional() timeEnd?: string;
@@ -45,13 +48,14 @@ export class RulesService {
 
   constructor(@Optional() @Inject(PRISMA) private readonly prisma: Prisma) {}
 
-  async list(filters: { camera?: string; zone?: string; enabled?: string }): Promise<Array<RuleLike & { name: string }>> {
+  async list(filters: { camera?: string; zone?: string; enabled?: string; siteId?: string }): Promise<Array<RuleLike & { name: string }>> {
     if (!this.prisma) {
       return [...this.memory.values()].filter(
         (r) =>
           (!filters.camera || r.cameraId === filters.camera) &&
           (!filters.zone || r.zoneId === filters.zone) &&
-          (filters.enabled === undefined || String(r.enabled) === filters.enabled),
+          (filters.enabled === undefined || String(r.enabled) === filters.enabled) &&
+          (!filters.siteId || !(r as { siteId?: string }).siteId || (r as { siteId?: string }).siteId === filters.siteId),
       );
     }
     return (
@@ -60,6 +64,7 @@ export class RulesService {
           ...(filters.camera ? { cameraId: filters.camera } : {}),
           ...(filters.zone ? { zoneId: filters.zone } : {}),
           ...(filters.enabled !== undefined ? { enabled: filters.enabled === 'true' } : {}),
+          ...(filters.siteId ? { siteId: filters.siteId } : {}),
         },
       })
     ).map(toRule);
@@ -70,7 +75,18 @@ export class RulesService {
     return (await this.prisma.rule.findMany({ where: { enabled: true } })).map(toRule);
   }
 
-  async create(dto: CreateRuleDto): Promise<RuleLike & { name: string }> {
+  private async checkSite(id: string, siteId?: string): Promise<void> {
+    if (!siteId) return;
+    if (this.prisma) {
+      const row = await this.prisma.rule.findUnique({ where: { id } });
+      if (row && row.siteId && row.siteId !== siteId) siteForbidden();
+      return;
+    }
+    const cur = this.memory.get(id) as ({ siteId?: string } | undefined);
+    if (cur?.siteId && cur.siteId !== siteId) siteForbidden();
+  }
+
+  async create(dto: CreateRuleDto, siteId?: string): Promise<RuleLike & { name: string }> {
     // Rule definitions are database-backed config, never hardcoded (FR-RES-04).
     if (this.prisma) {
       return toRule(
@@ -79,6 +95,7 @@ export class RulesService {
             name: dto.name,
             cameraId: dto.cameraId ?? null,
             zoneId: dto.zoneId ?? null,
+            siteId: dto.siteId ?? siteId ?? null,
             objectType: dto.objectType,
             timeStart: dto.timeStart ? fromTime(dto.timeStart) : null,
             timeEnd: dto.timeEnd ? fromTime(dto.timeEnd) : null,
@@ -87,12 +104,13 @@ export class RulesService {
         }),
       );
     }
-    const rule = { id: `rule_${Date.now()}`, name: dto.name, cameraId: dto.cameraId ?? null, zoneId: dto.zoneId ?? null, objectType: dto.objectType, timeStart: dto.timeStart ?? null, timeEnd: dto.timeEnd ?? null, minThreatScore: dto.minThreatScore ?? 0, enabled: true };
+    const rule = { id: `rule_${Date.now()}`, name: dto.name, cameraId: dto.cameraId ?? null, zoneId: dto.zoneId ?? null, siteId: dto.siteId ?? siteId ?? null, objectType: dto.objectType, timeStart: dto.timeStart ?? null, timeEnd: dto.timeEnd ?? null, minThreatScore: dto.minThreatScore ?? 0, enabled: true };
     this.memory.set(rule.id, rule);
     return rule;
   }
 
-  async update(id: string, dto: Partial<CreateRuleDto>): Promise<(RuleLike & { name: string }) | null> {
+  async update(id: string, dto: Partial<CreateRuleDto>, siteId?: string): Promise<(RuleLike & { name: string }) | null> {
+    await this.checkSite(id, siteId);
     if (this.prisma) {
       try {
         return toRule(
@@ -118,7 +136,8 @@ export class RulesService {
     return next;
   }
 
-  async setEnabled(id: string, enabled: boolean) {
+  async setEnabled(id: string, enabled: boolean, siteId?: string) {
+    await this.checkSite(id, siteId);
     if (this.prisma) {
       try {
         return toRule(await this.prisma.rule.update({ where: { id }, data: { enabled } }));
@@ -132,7 +151,8 @@ export class RulesService {
     return cur;
   }
 
-  async remove(id: string) {
+  async remove(id: string, siteId?: string) {
+    await this.checkSite(id, siteId);
     if (this.prisma) await this.prisma.rule.delete({ where: { id } }).catch(() => null);
     else this.memory.delete(id);
     return { id, deleted: true };
@@ -175,35 +195,39 @@ export class RulesController {
     private readonly audit: AuditService,
   ) {}
 
-  @Get() list(@Query('camera') camera?: string, @Query('zone') zone?: string, @Query('enabled') enabled?: string) {
-    return this.rules.list({ camera, zone, enabled });
+  @Get() list(@SiteId() siteId: string, @Query('camera') camera?: string, @Query('zone') zone?: string, @Query('enabled') enabled?: string) {
+    return this.rules.list({ camera, zone, enabled, siteId });
   }
 
   @Post()
-  async create(@Body() dto: CreateRuleDto) {
-    const rule = await this.rules.create(dto);
-    this.audit.record('rule.create', 'rule', undefined);
+  @RequireCapability('rules.manage')
+  async create(@SiteId() siteId: string, @Body() dto: CreateRuleDto) {
+    const rule = await this.rules.create(dto, siteId);
+    this.audit.record('rule.create', 'rule', undefined, siteId);
     return rule;
   }
 
   @Put(':id')
-  async update(@Param('id') id: string, @Body() dto: Partial<CreateRuleDto>) {
-    const rule = await this.rules.update(id, dto);
-    this.audit.record('rule.update', 'rule', undefined);
+  @RequireCapability('rules.manage')
+  async update(@SiteId() siteId: string, @Param('id') id: string, @Body() dto: Partial<CreateRuleDto>) {
+    const rule = await this.rules.update(id, dto, siteId);
+    this.audit.record('rule.update', 'rule', undefined, siteId);
     return rule;
   }
 
   @Patch(':id/enable')
-  async setEnabled(@Param('id') id: string, @Body() dto: EnableDto) {
-    const rule = await this.rules.setEnabled(id, dto.enabled);
-    this.audit.record('rule.enable', 'rule', undefined);
+  @RequireCapability('rules.manage')
+  async setEnabled(@SiteId() siteId: string, @Param('id') id: string, @Body() dto: EnableDto) {
+    const rule = await this.rules.setEnabled(id, dto.enabled, siteId);
+    this.audit.record('rule.enable', 'rule', undefined, siteId);
     return rule;
   }
 
   @Delete(':id')
-  async remove(@Param('id') id: string) {
-    const res = await this.rules.remove(id);
-    this.audit.record('rule.delete', 'rule', undefined);
+  @RequireCapability('rules.manage')
+  async remove(@SiteId() siteId: string, @Param('id') id: string) {
+    const res = await this.rules.remove(id, siteId);
+    this.audit.record('rule.delete', 'rule', undefined, siteId);
     return res;
   }
 }

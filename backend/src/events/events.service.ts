@@ -2,6 +2,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { BehaviorLog as BehaviorRow, PersistedEvent as EventRow } from '@prisma/client';
 import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
+import { siteForbidden } from '../tenant/tenant.module';
 
 export interface SentinelEvent {
   eventId: string;
@@ -46,6 +47,7 @@ export interface EventFilters {
   threatScoreMin?: number;
   from?: string;
   to?: string;
+  siteId?: string;
 }
 
 @Injectable()
@@ -90,9 +92,16 @@ export class EventsService {
           (!filters.to || e.startTime <= filters.to),
       );
     }
+    let cameraIds: string[] | undefined;
+    if (filters.siteId) {
+      const cams = await this.prisma.camera.findMany({ where: { siteId: filters.siteId }, select: { id: true } });
+      cameraIds = cams.map((c) => c.id);
+      if (filters.camera && !cameraIds.includes(filters.camera)) return [];
+    }
     const rows = await this.prisma.persistedEvent.findMany({
       where: {
         ...(filters.camera ? { cameraId: filters.camera } : {}),
+        ...(cameraIds && !filters.camera ? { cameraId: { in: cameraIds } } : {}),
         ...(filters.threatScoreMin ? { threatScore: { gte: filters.threatScoreMin } } : {}),
         ...(filters.from || filters.to
           ? { startTime: { ...(filters.from ? { gte: new Date(filters.from) } : {}), ...(filters.to ? { lte: new Date(filters.to) } : {}) } }
@@ -104,11 +113,18 @@ export class EventsService {
     return rows.map(toEvent);
   }
 
-  async get(id: string): Promise<SentinelEvent | null> {
+  private async checkSite(event: SentinelEvent | null, siteId?: string): Promise<SentinelEvent | null> {
+    if (!event || !siteId || !this.prisma) return event;
+    const cam = await this.prisma.camera.findUnique({ where: { id: event.cameraId } });
+    if (cam && cam.siteId && cam.siteId !== siteId) siteForbidden();
+    return event;
+  }
+
+  async get(id: string, siteId?: string): Promise<SentinelEvent | null> {
     const mem = this.memory.get(id);
     if (mem || !this.prisma) return mem ?? null;
     const row = await this.prisma.persistedEvent.findFirst({ where: { id } });
-    return row ? toEvent(row) : null;
+    return this.checkSite(row ? toEvent(row) : null, siteId);
   }
 
   /** Frigate re-publishes `update`/`end` for the same detection — only the first sighting creates an event. */
@@ -141,10 +157,10 @@ export class EventsService {
     }
   }
 
-  async bookmark(id: string, note?: string): Promise<{ eventId: string; bookmarked: boolean; note?: string }> {
+  async bookmark(id: string, note?: string, siteId?: string): Promise<{ eventId: string; bookmarked: boolean; note?: string }> {
     // Bookmarks survive retention pruning; actual video stays under Frigate retention.
     if (this.prisma) {
-      const evt = await this.get(id);
+      const evt = await this.get(id, siteId);
       await this.prisma.recordingBookmark.create({
         data: {
           cameraId: evt?.cameraId ?? '',
