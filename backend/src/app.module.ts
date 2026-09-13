@@ -17,6 +17,7 @@ import { RetentionModule } from './retention/retention.module';
 import { RulesModule } from './rules/rules.module';
 import { TenantModule } from './tenant/tenant.module';
 import { TenantGuard } from './tenant/tenant.module';
+import { UsersModule } from './users/users.module';
 import { ZonesModule } from './zones/zones.module';
 import { AuditModule } from './audit/audit.module';
 
@@ -39,6 +40,7 @@ import { AuditModule } from './audit/audit.module';
     NotificationsModule,
     AuditModule,
     TenantModule,
+    UsersModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

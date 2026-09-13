@@ -97,10 +97,19 @@ Management commands mirror `06-api-spec.md` §§1.2–1.4, §1.6 (profiles), and
   - `sentinel channels list --site <site-id>` — channels and their enabled/rate-limit state (mirrors `GET /notifications/channels`).
   - `sentinel channels configure <channel> [--enable/--threshold] --site <site-id>` — configure or disable a channel (mirrors `PUT /notifications/channels/:channel`); disabling requires `--confirm`.
   - `sentinel channels test <channel> --site <site-id>` — send a test notification (mirrors `POST /notifications/channels/:channel/test`).
-- `faces` profiles/enroll (mirrors §1.6):
-  - `sentinel faces profiles --site <site-id>` — list registered face profiles (mirrors `GET /faces/profiles`).
-  - `sentinel faces enroll --name <name> --tier <family|friend|service> --image <path> --site <site-id>` — create a profile and upload a sample image for a `pgvector` enrollment embedding (mirrors `POST /faces/profiles` + `POST /faces/profiles/:id/enroll`). The `--tier` flag takes the face-identity tier, never an RBAC role.
-  - `sentinel faces remove-profile <id> --site <site-id> --confirm` — remove a profile and its enrolled embeddings (mirrors `DELETE /faces/profiles/:id`).
+- `faces` profiles/enroll (mirrors §1.6):  - `sentinel faces profiles --site <site-id>` — list registered face profiles (mirrors `GET /faces/profiles`).
+  - `sentinel faces create --name <name> [--role] [--notes] --site <site-id>` — create a profile; `--role` takes the face-identity tier, never an RBAC role (mirrors `POST /faces/profiles`).
+  - `sentinel faces enroll <id> --image <path> --site <site-id>` — upload a sample image for a `pgvector` enrollment embedding (mirrors `POST /faces/profiles/:id/enroll`).
+  - `sentinel faces delete <id> --site <site-id> --confirm` — remove a profile and its enrolled embeddings (mirrors `DELETE /faces/profiles/:id`).
+- `users` and `sites` (mirror §1.1 user/site rows, FR-MT-01):
+  - `sentinel users list --site <site-id>` — roster with memberships (mirrors `GET /users`).
+  - `sentinel users delete <id> --site <site-id> --confirm` (mirrors `DELETE /users/:id`).
+  - `sentinel users reset-mfa <id> --site <site-id> --confirm` — lockout recovery (mirrors `POST /users/:id/reset-mfa`).
+  - `sentinel users set-role --user <id> --role <Owner|Site-Admin|Operator|Viewer> --site <site-id>` (mirrors `PUT /users/sites/:siteId/members/:userId`).
+  - `sentinel users remove-member --user <id> --site <site-id> --confirm` (mirrors `DELETE /users/sites/:siteId/members/:userId`).
+  - `sentinel sites list` — readable with auth alone (mirrors `GET /sites`).
+  - `sentinel sites create --name <name> [--org] --site <site-id>` (mirrors `POST /sites`).
+  - `sentinel sites invite --user <id> --role <role> --site <site-id>` (mirrors `POST /sites/invite`).
 
 ## 4. Ops commands (implemented: cli/)
 
@@ -128,10 +137,14 @@ The MCP server runs over stdio (spawned as a subprocess by the agent host — no
 | `sentinel_events_get` | `events get` | `site_id`, `id` | includes `threat_score_breakdown` |
 | `sentinel_events_bookmark` | `events bookmark` | `site_id`, `id`, `confirm: true` | prevents retention pruning |
 | `sentinel_faces_unassigned` | `faces unassigned` | `site_id` | review queue |
-| `sentinel_faces_assign` | `faces assign` | `site_id`, `recognition_id`, `profile_id`, `confirm: true` | RBAC-gated per §1.8 |
-| `sentinel_faces_reject` | `faces reject` | `site_id`, `recognition_id`, `confirm: true` | RBAC-gated per §1.8 |
-| `sentinel_faces_history` | `faces history` | `site_id`, `profile_id` | first/last seen, visit count |
-| `sentinel_faces_enroll` | `faces enroll` | `site_id`, `name`, `tier`, `image`, `confirm: true` | `tier` is the face-identity tier, never an RBAC role |
+| `sentinel_faces_assign` | `faces assign` | `site_id`, `id`, `profile` | RBAC-gated per §1.8 |
+| `sentinel_faces_reject` | `faces reject` | `site_id`, `id`, `confirm: true` | RBAC-gated per §1.8, destructive |
+| `sentinel_faces_history` | `faces history` | `site_id`, `id` | first/last seen, visit count |
+| `sentinel_faces_profiles` | `faces profiles` | `site_id` | list profiles |
+| `sentinel_faces_create` | `faces create` | `site_id`, `name`, `role`, `notes` | `role` is the face-identity tier, never an RBAC role |
+| `sentinel_faces_update` | `faces update` | `site_id`, `id` + fields | RBAC-gated per §1.8 |
+| `sentinel_faces_delete` | `faces delete` | `site_id`, `id`, `confirm: true` | destructive |
+| `sentinel_faces_enroll` | `faces enroll` | `site_id`, `id`, `image` | multipart upload |
 | `sentinel_cameras_list/create/update/remove` | `cameras …` | `site_id` + per-op fields; `confirm: true` on `remove` | `remove` keeps Frigate recordings |
 | `sentinel_zones_list/create/update/remove` | `zones …` | `site_id` + per-op fields; `confirm: true` on `remove` | `remove` cascades to rules |
 | `sentinel_rules_list/create/update/enable/disable/remove` | `rules …` | `site_id` + per-op fields; `confirm: true` on `disable`/`remove` | |
@@ -159,10 +172,12 @@ Every command (§§2–4) and tool (§5) maps to exactly one `06-api-spec.md` en
 | `faces assign` | `sentinel_faces_assign` | `POST /faces/recognitions/:id/assign` (§1.6) | FR-MT-02, FR-MT-03 / US-MT-01 |
 | `faces reject` | `sentinel_faces_reject` | `POST /faces/recognitions/:id/reject` (§1.6) | FR-MT-02, FR-MT-03 / US-MT-01 |
 | `faces history` | `sentinel_faces_history` | `GET /faces/profiles/:id/history` (§1.6) | FR-MT-03 / US-MT-02, US-MT-03 |
-| `faces profiles` | — (CLI-only; enumerate then call `sentinel_faces_history` per profile) | `GET /faces/profiles` (§1.6) | FR-MT-03 / US-MT-02, US-MT-03 |
-| `faces enroll` | `sentinel_faces_enroll` | `POST /faces/profiles` + `POST /faces/profiles/:id/enroll` (§1.6) | FR-MT-02, FR-MT-03 / US-MT-01 |
-| `faces remove-profile` | — (CLI-only by design: irreversible, requires interactive `--confirm`) | `DELETE /faces/profiles/:id` (§1.6) | FR-MT-02 / US-MT-01 |
-| `cameras list/create/update/remove` | `sentinel_cameras_list/create/update/remove` | `GET`/`POST /cameras`, `PUT`/`DELETE /cameras/:id` (§1.2) | FR-MT-02 (writes), FR-MT-03 / US-MT-01 (writes), US-MT-02, US-MT-03 (reads) |
+| `faces profiles` | `sentinel_faces_profiles` | `GET /faces/profiles` (§1.6) | FR-MT-03 / US-MT-02, US-MT-03 |
+| `faces create` | `sentinel_faces_create` | `POST /faces/profiles` (§1.6) | FR-MT-02 / US-MT-01 |
+| `faces update` | `sentinel_faces_update` | `PUT /faces/profiles/:id` (§1.6) | FR-MT-02 / US-MT-01 |
+| `faces enroll` | `sentinel_faces_enroll` | `POST /faces/profiles/:id/enroll` (§1.6) | FR-MT-02 / US-MT-01 |
+| `faces delete` | `sentinel_faces_delete` | `DELETE /faces/profiles/:id` (§1.6) | FR-MT-02 / US-MT-01 |
+| `cameras list/create/update/remove/ptz` | `sentinel_cameras_list/create/update/remove/ptz` | `GET`/`POST /cameras`, `PUT`/`DELETE /cameras/:id`, `POST /cameras/:id/ptz` (§1.2) | FR-MT-02 (writes), FR-MT-03 / US-MT-01 (writes), US-MT-02, US-MT-03 (reads) |
 | `zones list/create/update/remove` | `sentinel_zones_list/create/update/remove` | `GET`/`POST /cameras/:id/zones`, `PUT`/`DELETE /zones/:id` (§1.3) | FR-MT-02 (writes), FR-MT-03 / US-MT-01 (writes), US-MT-02 (reads) |
 | `rules list/create/update/enable/disable/remove` | `sentinel_rules_list/create/update/enable/disable/remove` | `GET`/`POST /rules`, `PUT /rules/:id`, `PATCH /rules/:id/enable`, `DELETE /rules/:id` (§1.4) | FR-MT-02 (writes), FR-MT-03 / US-MT-01 (writes), US-MT-02 (reads) |
 | `channels list/configure/test` | `sentinel_channels_list/configure/test` | `GET /notifications/channels`, `PUT /notifications/channels/:channel`, `POST /notifications/channels/:channel/test` (§1.7) | FR-MT-02 (writes), FR-MT-03 / US-MT-01 (writes), US-MT-02, US-MT-03 (reads) |
@@ -171,6 +186,8 @@ Every command (§§2–4) and tool (§5) maps to exactly one `06-api-spec.md` en
 | `storage-estimate` | `sentinel_system_storage_estimate` | `GET /cameras/:id/storage-estimate` (§1.2) | FR-MT-03 / US-MT-02 |
 | `audit-log` | `sentinel_audit_query` | `GET /audit-log` (§1.1) | FR-MT-04 / US-MT-04 |
 | `analytics summary` | `sentinel_analytics_summary` | `GET /analytics/summary` (§1.5) | FR-MT-03 / US-MT-02, US-MT-03 |
+| `users list/delete/reset-mfa/set-role/remove-member` | `sentinel_users_list/delete/reset_mfa/set_role/remove_member` | `GET`/`DELETE /users`, `POST /users/:id/reset-mfa`, `PUT`/`DELETE /users/sites/:siteId/members/:userId` (§1.1) | FR-MT-01, FR-MT-02 / US-MT-01 |
+| `sites list/create/invite` | `sentinel_sites_list/create/invite` | `GET`/`POST /sites`, `POST /sites/invite` (§1.1) | FR-MT-01 / US-MT-01 |
 
 Grouped rows expand to the full per-verb commands and tools: cameras list, cameras create, cameras update, cameras remove (`sentinel_cameras_list`, `sentinel_cameras_create`, `sentinel_cameras_update`, `sentinel_cameras_remove`); zones list, zones create, zones update, zones remove (`sentinel_zones_list`, `sentinel_zones_create`, `sentinel_zones_update`, `sentinel_zones_remove`); rules list, rules create, rules update, rules enable, rules disable, rules remove (`sentinel_rules_list`, `sentinel_rules_create`, `sentinel_rules_update`, `sentinel_rules_enable`, `sentinel_rules_disable`, `sentinel_rules_remove`); channels list, channels configure, channels test (`sentinel_channels_list`, `sentinel_channels_configure`, `sentinel_channels_test`).
 

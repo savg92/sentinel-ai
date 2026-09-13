@@ -97,6 +97,7 @@ services:
     container_name: sentinel_backend
     environment:
       DATABASE_URL_FILE: /run/secrets/database_url
+      DATABASE_URL_APP_FILE: /run/secrets/database_url_app
       REDIS_URL_FILE: /run/secrets/redis_url
       MQTT_URL_FILE: /run/secrets/mqtt_url
       JWT_PRIVATE_KEY_FILE: /run/secrets/jwt_private_key
@@ -107,6 +108,7 @@ services:
       HARDWARE_PROFILE: auto # auto | development | budget | recommended | performance — see FR-HOS-03
     secrets:
       - database_url
+      - database_url_app
       - redis_url
       - mqtt_url
       - jwt_private_key
@@ -170,6 +172,8 @@ secrets:
     file: ./secrets/db_password.txt
   database_url:
     file: ./secrets/database_url.txt
+  database_url_app:
+    file: ./secrets/database_url_app.txt
   redis_password:
     file: ./secrets/redis_password.txt
   redis_url:

@@ -267,6 +267,10 @@ This adds Prometheus (scraping the backend's Prometheus-compatible metrics endpo
 - **Production**: A one-click update path is exposed from the dashboard settings page, which runs the equivalent pull/up sequence server-side after a confirmation prompt.
 - **Watchtower**: Supported as an optional, opt-in service for fully automatic updates — **disabled by default**, since unattended updates to a security system carry real risk (e.g. an update landing mid-incident). Operators who want it can add it via `docker-compose.watchtower.yml`.
 
+## 7.1 Backup & Restore (Evidence Safety)
+
+Recording loss is evidence loss: schedule `./scripts/backup.sh` from host cron (nightly recommended) — it dumps Postgres in custom format plus the snapshots volume, keeps 7 daily dumps and 4 snapshot archives, and prints a restore check. Restore with `./scripts/restore.sh [--dry-run|--force] <dump>` against a stopped stack, then re-run `./scripts/verify-stack.sh`. Drill the restore on spare hardware before trusting it: an untested backup is not a backup.
+
 ---
 
 ## 8. Deployment Commands

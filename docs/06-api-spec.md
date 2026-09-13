@@ -21,6 +21,14 @@ Enforced by the global `TenantGuard` (see ADR-009). Every site-scoped request ca
 | `GET` | `/system/health` | Aggregated health: CPU, RAM, disk, per-camera online/offline, AI subsystem status | Yes |
 | `GET` | `/system/hardware-profile` | Detected hardware profile (Development/Budget/Recommended/Performance) and resulting enabled feature flags (FR-HOS-03) | Yes |
 | `GET` | `/audit-log` | Paginated audit trail (filter by user, action, date) — NFR-SEC-05 | Yes |
+| `GET` | `/users` | User roster with per-site memberships (password hashes never serialized) — FR-MT-01 | Yes |
+| `DELETE` | `/users/:id` | Remove a user and their memberships | Yes |
+| `POST` | `/users/:id/reset-mfa` | Clear MFA enrollment (lockout recovery, audited) | Yes |
+| `PUT` | `/users/sites/:siteId/members/:userId` | Set a membership RBAC role (`Owner`/`Site-Admin`/`Operator`/`Viewer`) | Yes |
+| `DELETE` | `/users/sites/:siteId/members/:userId` | Remove a site membership | Yes |
+| `GET` | `/sites` | List sites (readable with auth alone) | Yes |
+| `POST` | `/sites` | Create a site | Yes |
+| `POST` | `/sites/invite` | Invite a user to a site with an RBAC role | Yes |
 
 ### 1.2 Cameras & Live Streams
 | Method | Endpoint | Description | Auth Required |

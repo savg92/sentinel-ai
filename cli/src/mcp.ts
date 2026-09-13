@@ -14,6 +14,8 @@ const toolName = (op: string): string => {
   if (op.startsWith('zones_')) return `${TOOL_PREFIX}zones_${op.slice('zones_'.length)}`;
   if (op.startsWith('rules_')) return `${TOOL_PREFIX}rules_${op.slice('rules_'.length)}`;
   if (op.startsWith('channels_')) return `${TOOL_PREFIX}channels_${op.slice('channels_'.length)}`;
+  if (op.startsWith('users_')) return `${TOOL_PREFIX}users_${op.slice('users_'.length)}`;
+  if (op.startsWith('sites_')) return `${TOOL_PREFIX}sites_${op.slice('sites_'.length)}`;
   return `${TOOL_PREFIX}${op}`;
 };
 
@@ -52,7 +54,7 @@ export async function callTool(tool: string, args: Record<string, unknown>): Pro
     if (k === 'site_id' || k === 'confirm') continue;
     strArgs[k] = v === undefined || v === null ? undefined : String(v);
   }
-  if (args.confirm !== true && ['cameras_delete', 'zones_delete', 'rules_delete', 'faces_delete', 'faces_reject'].includes(op)) {
+  if (args.confirm !== true && ['cameras_delete', 'zones_delete', 'rules_delete', 'rules_disable', 'faces_delete', 'faces_reject', 'users_delete', 'users_reset_mfa', 'users_remove_member'].includes(op)) {
     throw new Error('refused: write tool requires confirm: true');
   }
   const ctx = ctxFromEnv({ site: typeof args.site_id === 'string' ? args.site_id : undefined });

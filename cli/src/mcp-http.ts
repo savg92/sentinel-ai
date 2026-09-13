@@ -13,7 +13,7 @@ const toolName = (op: string): string => {
 };
 
 const TOOLS: Record<string, string> = Object.fromEntries(Object.keys(ops).map((op) => [toolName(op), op]));
-const WRITE_OPS = new Set(['cameras_delete', 'zones_delete', 'rules_delete', 'faces_delete', 'faces_reject']);
+const WRITE_OPS = new Set(['cameras_delete', 'zones_delete', 'rules_delete', 'rules_disable', 'faces_delete', 'faces_reject', 'users_delete', 'users_reset_mfa', 'users_remove_member']);
 
 const bearerOf = (req: Request): string | null => {
   const h = req.headers.get('authorization') ?? '';

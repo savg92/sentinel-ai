@@ -77,7 +77,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayInit {
       return;
     }
     void client.join(`site:${auth.siteId}`);
-    client.emit('health:update', this.health.status());
+    client.emit('health:update', await this.health.status().catch(() => null));
   }
 
   private toSite(payload: unknown): void {

@@ -11,6 +11,11 @@ gen() { # $1 = file, $2... = command to fill it
 gen secrets/db_password.txt openssl rand -base64 32
 gen secrets/redis_password.txt openssl rand -base64 32
 gen secrets/channel_config_key.txt openssl rand -hex 32
+gen secrets/db_app_password.txt openssl rand -base64 32
+if [ ! -f secrets/database_url_app.txt ]; then
+  echo "postgres://sentinel_api:$(cat secrets/db_app_password.txt)@postgres:5432/sentinel_ai" > secrets/database_url_app.txt
+  echo "wrote secrets/database_url_app.txt (restricted role; enable via backend/prisma/restricted-role.sql)"
+fi
 if [ ! -f secrets/database_url.txt ]; then
   echo "postgres://sentinel:$(cat secrets/db_password.txt)@postgres:5432/sentinel_ai" > secrets/database_url.txt
   echo "wrote secrets/database_url.txt"

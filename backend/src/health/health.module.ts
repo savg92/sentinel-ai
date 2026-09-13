@@ -1,11 +1,31 @@
-import { Controller, Get, Injectable, Module } from '@nestjs/common';
+import { Controller, Get, Injectable, Logger, Module } from '@nestjs/common';
+import { execFile } from 'child_process';
 import * as os from 'os';
 import { NoSite } from '../tenant/tenant.module';
 
 export type HardwareProfile = 'development' | 'budget' | 'recommended' | 'performance';
 
+/** Parse `df -kP <path>` POSIX output into a use percent (0-100). */
+export function parseDfUsePercent(stdout: string): number {
+  const lines = stdout.trim().split('\n');
+  if (lines.length < 2) return 0;
+  const parts = lines[1].split(/\s+/);
+  const pct = Number((parts[4] ?? '').replace('%', ''));
+  return Number.isFinite(pct) ? Math.min(100, Math.max(0, pct)) : 0;
+}
+
+function dfUsePercent(path: string): Promise<number> {
+  return new Promise((resolve) => {
+    execFile('df', ['-kP', path], { timeout: 5000 }, (err, stdout) => {
+      if (err) resolve(0);
+      else resolve(parseDfUsePercent(stdout));
+    });
+  });
+}
+
 @Injectable()
 export class HealthService {
+  private readonly log = new Logger(HealthService.name);
   profile(): { profile: HardwareProfile; features: Record<string, boolean> } {
     const pinned = (process.env.HARDWARE_PROFILE ?? 'auto').toLowerCase();
     // FR-HOS-03: auto-detect at startup; pin via HARDWARE_PROFILE for troubleshooting.
@@ -30,11 +50,11 @@ export class HealthService {
     return 'development';
   }
 
-  status() {
+  async status() {
     return {
       cpuPercent: Math.round(os.loadavg()[0] * 10),
       memoryPercent: Math.round((1 - os.freemem() / os.totalmem()) * 100),
-      diskPercent: 0, // TODO(M0): read from df/statvfs for the data volume.
+      diskPercent: await dfUsePercent(process.env.SNAPSHOT_DIR ?? '/data/snapshots').catch(() => 0),
       aiStatus: 'ok',
       ...this.profile(),
     };

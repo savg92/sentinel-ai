@@ -9,6 +9,8 @@ import { DbModule } from '../db/db.module';
 import { readSecret } from '../common/secrets';
 
 /** FR-STORE-03: daily pruning of event history past each camera's retention window. */
+export const AUDIT_RETENTION_DAYS = Number(process.env.AUDIT_RETENTION_DAYS ?? 365);
+
 @Injectable()
 export class RetentionService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger(RetentionService.name);
@@ -34,10 +36,10 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
     await this.worker?.close();
   }
 
-  async prune(): Promise<{ cameras: number; deleted: number }> {
+  async prune(): Promise<{ cameras: number; deleted: number; auditDeleted: number }> {
     if (!this.prisma) {
       this.log.warn('prune skipped — no postgres (degraded mode)');
-      return { cameras: 0, deleted: 0 };
+      return { cameras: 0, deleted: 0, auditDeleted: 0 };
     }
     let deleted = 0;
     const cameras = await this.cameras.list();
@@ -46,8 +48,10 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       const res = await this.prisma.persistedEvent.deleteMany({ where: { cameraId: cam.id, startTime: { lt: cutoff } } });
       deleted += res.count;
     }
-    this.log.log(`prune complete: ${deleted} event(s) past retention across ${cameras.length} camera(s)`);
-    return { cameras: cameras.length, deleted };
+    const auditCutoff = new Date(Date.now() - AUDIT_RETENTION_DAYS * 86400_000);
+    const audit = await this.prisma.auditEntry.deleteMany({ where: { createdAt: { lt: auditCutoff } } });
+    this.log.log(`prune complete: ${deleted} event(s) past retention across ${cameras.length} camera(s), ${audit.count} audit row(s) past ${AUDIT_RETENTION_DAYS}d`);
+    return { cameras: cameras.length, deleted, auditDeleted: audit.count };
   }
 }
 

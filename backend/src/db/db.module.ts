@@ -15,7 +15,8 @@ async function createPrisma(log = new Logger('Database')): Promise<Prisma> {
     log.warn('SKIP_DB=1 — running without Postgres (in-memory stores)');
     return null;
   }
-  const url = readSecret('DATABASE_URL', '');
+  const appUrl = readSecret('DATABASE_URL_APP', '');
+  const url = appUrl || readSecret('DATABASE_URL', '');
   if (!url) {
     log.warn('no DATABASE_URL — running without Postgres (in-memory stores)');
     return null;
@@ -24,7 +25,7 @@ async function createPrisma(log = new Logger('Database')): Promise<Prisma> {
   const client = new PrismaClient();
   try {
     await client.$connect();
-    log.log('postgres connected (prisma)');
+    log.log(`postgres connected (prisma, ${appUrl ? 'restricted sentinel_api role — RLS enforced' : 'owner connection — RLS bypassed, see restricted-role.sql'})`);
     return client;
   } catch (err) {
     log.error(`postgres unreachable — degraded mode: ${(err as Error).message}`);

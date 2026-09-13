@@ -112,6 +112,10 @@ export const ops: Record<string, (ctx: Ctx, a: Args) => Promise<unknown>> = {
     need(a, 'id', 'enabled');
     return req(ctx, 'PATCH', `/rules/${encodeURIComponent(a.id as string)}/enable`, { enabled: a.enabled === 'true' });
   },
+  rules_disable: (ctx, a) => {
+    need(a, 'id');
+    return req(ctx, 'PATCH', `/rules/${encodeURIComponent(a.id as string)}/enable`, { enabled: false });
+  },
   rules_delete: (ctx, a) => {
     need(a, 'id');
     return req(ctx, 'DELETE', `/rules/${encodeURIComponent(a.id as string)}`);
@@ -137,6 +141,38 @@ export const ops: Record<string, (ctx: Ctx, a: Args) => Promise<unknown>> = {
   },
   audit_query: (ctx, a) => req(ctx, 'GET', `/audit-log${q({ user: a.user, action: a.action })}`),
   analytics_summary: (ctx) => req(ctx, 'GET', '/analytics/summary'),
+  users_list: (ctx) => req(ctx, 'GET', '/users'),
+  users_delete: (ctx, a) => {
+    need(a, 'id');
+    return req(ctx, 'DELETE', `/users/${encodeURIComponent(a.id as string)}`);
+  },
+  users_reset_mfa: (ctx, a) => {
+    need(a, 'id');
+    return req(ctx, 'POST', `/users/${encodeURIComponent(a.id as string)}/reset-mfa`, {});
+  },
+  users_set_role: (ctx, a) => {
+    need(a, 'user', 'role');
+    const site = a.site;
+    if (!site) throw new Error('missing required argument: --site');
+    return req(ctx, 'PUT', `/users/sites/${encodeURIComponent(site)}/members/${encodeURIComponent(a.user as string)}`, { rbacRole: a.role });
+  },
+  users_remove_member: (ctx, a) => {
+    need(a, 'user');
+    const site = a.site;
+    if (!site) throw new Error('missing required argument: --site');
+    return req(ctx, 'DELETE', `/users/sites/${encodeURIComponent(site)}/members/${encodeURIComponent(a.user as string)}`);
+  },
+  sites_list: (ctx) => req(ctx, 'GET', '/sites'),
+  sites_create: (ctx, a) => {
+    need(a, 'name');
+    return req(ctx, 'POST', '/sites', { name: a.name, org: a.org });
+  },
+  sites_invite: (ctx, a) => {
+    need(a, 'user', 'role');
+    const site = a.site;
+    if (!site) throw new Error('missing required argument: --site');
+    return req(ctx, 'POST', '/sites/invite', { userId: a.user, siteId: site, rbacRole: a.role });
+  },
 };
 
 /** CLI argv words (group + op) map onto op keys; MCP tool names equal op keys. */
@@ -166,6 +202,7 @@ export const cliIndex: Record<string, string> = {
   'rules create': 'rules_create',
   'rules update': 'rules_update',
   'rules enable': 'rules_enable',
+  'rules disable': 'rules_disable',
   'rules delete': 'rules_delete',
   'channels list': 'channels_list',
   'channels configure': 'channels_configure',
@@ -175,14 +212,26 @@ export const cliIndex: Record<string, string> = {
   'storage-estimate': 'system_storage_estimate',
   'audit-log': 'audit_query',
   'analytics summary': 'analytics_summary',
+  'users list': 'users_list',
+  'users delete': 'users_delete',
+  'users reset-mfa': 'users_reset_mfa',
+  'users set-role': 'users_set_role',
+  'users remove-member': 'users_remove_member',
+  'sites list': 'sites_list',
+  'sites create': 'sites_create',
+  'sites invite': 'sites_invite',
 };
 
 export const DESTRUCTIVE = new Set([
   'cameras_delete',
   'zones_delete',
   'rules_delete',
+  'rules_disable',
   'faces_delete',
   'faces_reject',
+  'users_delete',
+  'users_reset_mfa',
+  'users_remove_member',
 ]);
 
 export const TOOL_DESCRIPTIONS: Record<string, string> = {
@@ -211,6 +260,7 @@ export const TOOL_DESCRIPTIONS: Record<string, string> = {
   rules_create: 'Create a rule',
   rules_update: 'Update a rule',
   rules_enable: 'Enable or disable a rule',
+  rules_disable: 'Disable a rule (destructive)',
   rules_delete: 'Delete a rule (destructive)',
   channels_list: 'List notification channels',
   channels_configure: 'Configure a channel',
@@ -220,4 +270,12 @@ export const TOOL_DESCRIPTIONS: Record<string, string> = {
   system_storage_estimate: 'Storage estimate for a camera',
   audit_query: 'Query the audit log',
   analytics_summary: 'Event volume trends and zone activity',
+  users_list: 'List users with memberships',
+  users_delete: 'Delete a user (destructive)',
+  users_reset_mfa: 'Clear MFA enrollment (destructive)',
+  users_set_role: 'Set a membership RBAC role',
+  users_remove_member: 'Remove a site membership (destructive)',
+  sites_list: 'List sites',
+  sites_create: 'Create a site',
+  sites_invite: 'Invite a user to a site',
 };

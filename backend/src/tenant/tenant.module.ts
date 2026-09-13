@@ -170,5 +170,5 @@ export class SitesController {
   }
 }
 
-@Module({ imports: [DbModule], controllers: [SitesController], providers: [TenantService, TenantGuard], exports: [TenantService, TenantGuard] })
+@Module({ imports: [DbModule], controllers: [SitesController], providers: [TenantService], exports: [TenantService] })
 export class TenantModule {}

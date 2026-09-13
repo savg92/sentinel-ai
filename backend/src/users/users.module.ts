@@ -1,0 +1,119 @@
+import { Body, Controller, Delete, Get, Injectable, Inject, Module, Optional, Param, Post, Put } from '@nestjs/common';
+import { IsString } from 'class-validator';
+import { AuditService } from '../audit/audit.module';
+import { AuditModule } from '../audit/audit.module';
+import { PRISMA } from '../db/db.module';
+import type { Prisma } from '../db/db.module';
+import { DbModule } from '../db/db.module';
+import { SiteId } from '../tenant/site-id';
+import { RequireCapability, ROLE_CAPABILITIES, siteForbidden } from '../tenant/tenant.module';
+
+const RBAC_ROLES = Object.keys(ROLE_CAPABILITIES);
+
+@Injectable()
+export class UsersService {
+  constructor(@Optional() @Inject(PRISMA) private readonly prisma: Prisma) {}
+
+  private requireDb() {
+    if (!this.prisma) throw new Error('user management requires Postgres');
+    return this.prisma;
+  }
+
+  /** Roster with per-site memberships; password hashes never leave this service. */
+  async list() {
+    const prisma = this.requireDb();
+    const users = await prisma.user.findMany({ orderBy: { createdAt: 'asc' } });
+    const memberships = await prisma.membership.findMany();
+    return users.map((u) => ({
+      id: u.id,
+      username: u.username,
+      mfaEnabled: u.mfaEnabled ?? false,
+      createdAt: u.createdAt.toISOString(),
+      memberships: memberships.filter((m) => m.userId === u.id).map((m) => ({ siteId: m.siteId, rbacRole: m.rbacRole })),
+    }));
+  }
+
+  async remove(id: string) {
+    const prisma = this.requireDb();
+    await prisma.membership.deleteMany({ where: { userId: id } });
+    await prisma.user.delete({ where: { id } }).catch(() => null);
+    return { id, deleted: true };
+  }
+
+  async resetMfa(id: string) {
+    const prisma = this.requireDb();
+    await prisma.user.update({ where: { id }, data: { mfaEnabled: false, mfaSecret: null } }).catch(() => null);
+    return { id, mfaEnabled: false };
+  }
+
+  async setMemberRole(userId: string, siteId: string, rbacRole: string) {
+    if (!RBAC_ROLES.includes(rbacRole)) throw new Error(`unknown RBAC role: ${rbacRole}`);
+    const prisma = this.requireDb();
+    return prisma.membership.upsert({
+      where: { userId_siteId: { userId, siteId } },
+      update: { rbacRole },
+      create: { userId, siteId, rbacRole },
+    });
+  }
+
+  async removeMember(userId: string, siteId: string) {
+    const prisma = this.requireDb();
+    await prisma.membership.delete({ where: { userId_siteId: { userId, siteId } } }).catch(() => null);
+    return { userId, siteId, deleted: true };
+  }
+}
+
+class MemberRoleDto {
+  @IsString() rbacRole!: string;
+}
+
+@Controller('users')
+export class UsersController {
+  constructor(
+    private readonly users: UsersService,
+    private readonly audit: AuditService,
+  ) {}
+
+  @Get()
+  @RequireCapability('users.manage')
+  list() {
+    return this.users.list();
+  }
+
+  @Delete(':id')
+  @RequireCapability('users.manage')
+  async remove(@SiteId() siteId: string, @Param('id') id: string) {
+    const res = await this.users.remove(id);
+    this.audit.record('user.delete', 'user', undefined, siteId);
+    return res;
+  }
+
+  @Post(':id/reset-mfa')
+  @RequireCapability('users.manage')
+  async resetMfa(@SiteId() siteId: string, @Param('id') id: string) {
+    const res = await this.users.resetMfa(id);
+    this.audit.record('mfa.reset', 'user', undefined, siteId);
+    return res;
+  }
+
+  @Put('sites/:siteId/members/:userId')
+  @RequireCapability('users.manage')
+  async setRole(@SiteId() siteId: string, @Param('siteId') memberSite: string, @Param('userId') userId: string, @Body() dto: MemberRoleDto) {
+    if (memberSite !== siteId) siteForbidden();
+    const res = await this.users.setMemberRole(userId, memberSite, dto.rbacRole);
+    this.audit.record('membership.role', 'membership', undefined, siteId);
+    return res;
+  }
+
+  @Delete('sites/:siteId/members/:userId')
+  @RequireCapability('users.manage')
+  async removeMember(@SiteId() siteId: string, @Param('siteId') memberSite: string, @Param('userId') userId: string) {
+    if (memberSite !== siteId) siteForbidden();
+    const res = await this.users.removeMember(userId, memberSite);
+    this.audit.record('membership.remove', 'membership', undefined, siteId);
+    return res;
+  }
+}
+
+@Module({ imports: [DbModule, AuditModule], controllers: [UsersController], providers: [UsersService], exports: [UsersService] })
+export class UsersModule {}
