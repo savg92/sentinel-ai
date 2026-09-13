@@ -11,7 +11,7 @@ import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
 import { DbModule } from '../db/db.module';
 import { readSecret } from '../common/secrets';
-import { publishSentinel } from '../common/mqtt-pub';
+import { publishSentinel, publishSite, siteTopic } from '../common/mqtt-pub';
 import { PluginRegistry } from '../plugins/plugins.module';
 import { PluginsModule } from '../plugins/plugins.module';
 import { TenantModule, TenantService } from '../tenant/tenant.module';
@@ -49,9 +49,9 @@ export function twilioAuthHeader(accountSid: string, authToken: string): string 
   return `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString('base64')}`;
 }
 
-export function mqttAlertTopic(job: NotifyJob | undefined, cameraId: string, topic?: string): string {
+export function mqttAlertTopic(job: NotifyJob | undefined, cameraId: string, siteId: string | null, topic?: string): string {
   void job;
-  return topic ?? `sentinel/alerts/${cameraId}`;
+  return topic ?? siteTopic(siteId, 'alerts', cameraId);
 }
 
 export function webhookPayload(job: NotifyJob | undefined, cameraId: string, text: string): Record<string, unknown> {
@@ -226,7 +226,7 @@ export class NotificationsService {
         await this.send(channel, c.config, this.format(job), job);
         await this.record(job, channel, 'sent');
         const siteId = await this.siteOf(job.cameraId);
-        publishSentinel('sentinel/events/notification_sent', { eventId: job.eventId, channel, status: 'sent', siteId });
+        publishSite(siteId, ['events', 'notification_sent'], { eventId: job.eventId, channel, status: 'sent' });
         this.gateway.emitNotificationSent({ eventId: job.eventId, channel, status: 'sent' });
       } catch (err) {
         this.log.error(`${channel} send failed: ${(err as Error).message}`);
@@ -350,14 +350,13 @@ export class NotificationsService {
     }
     if (channel === 'mqtt') {
       // Fan out to local MQTT subscribers (automation hubs, HA) under a
-      // per-camera topic. Delivery is broker-accepted; the bus is reliable LAN.
+      // per-site, per-camera topic. Delivery is broker-accepted; the bus is reliable LAN.
       const cameraId = job?.cameraId ?? 'unknown';
       const siteId = job ? await this.siteOf(cameraId) : null;
-      publishSentinel(mqttAlertTopic(job, cameraId, config.topic as string | undefined), {
-        ...webhookPayload(job, cameraId, text),
-        siteId,
-        at: new Date().toISOString(),
-      });
+      const payload = { ...webhookPayload(job, cameraId, text), at: new Date().toISOString() };
+      const override = config.topic as string | undefined;
+      if (override) publishSentinel(override, { ...payload, siteId });
+      else publishSite(siteId, ['alerts', cameraId], payload);
       return;
     }
     if (channel === 'webhook') {

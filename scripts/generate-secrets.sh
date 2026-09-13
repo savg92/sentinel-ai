@@ -22,6 +22,15 @@ if [ ! -f secrets/mqtt_url.txt ]; then
   echo "mqtt://sentinel:$(openssl rand -base64 24)@mosquitto:1883" > secrets/mqtt_url.txt
   echo "wrote secrets/mqtt_url.txt"
 fi
+if [ ! -f config/mosquitto/passwd ]; then
+  if command -v mosquitto_passwd >/dev/null 2>&1; then
+    PASSWD_LINE=$(grep -o 'mqtt://sentinel:[^@]*' secrets/mqtt_url.txt | cut -d: -f3)
+    mosquitto_passwd -c -b config/mosquitto/passwd sentinel "$PASSWD_LINE"
+    echo "wrote config/mosquitto/passwd (service account)"
+  else
+    echo "WARN: mosquitto-clients not installed — create config/mosquitto/passwd with: mosquitto_passwd -c -b config/mosquitto/passwd sentinel <password-from-secrets/mqtt_url.txt>"
+  fi
+fi
 if [ ! -f secrets/jwt_private_key.pem ]; then
   openssl genrsa -out secrets/jwt_private_key.pem 2048
   openssl rsa -in secrets/jwt_private_key.pem -pubout -out secrets/jwt_public_key.pem

@@ -13,7 +13,7 @@ import { NotificationsModule, NOTIFY_QUEUE, NotifyJob } from '../notifications/n
 import { NotificationsService } from '../notifications/notifications.module';
 import { TenantModule, TenantService } from '../tenant/tenant.module';
 import { readSecret } from '../common/secrets';
-import { publishSentinel } from '../common/mqtt-pub';
+import { publishSite } from '../common/mqtt-pub';
 
 export const PIPELINE_QUEUE = 'PIPELINE_QUEUE';
 
@@ -141,10 +141,9 @@ export class PipelineWorkerService implements OnModuleInit, OnModuleDestroy {
         const breakdown = (scored.breakdown ?? {}) as unknown as Record<string, number>;
         await this.events.updateThreat(data.eventId, threatScore, breakdown);
         const updated = (await this.events.get(data.eventId)) ?? evt;
-        publishSentinel('sentinel/events/processed', {
+        publishSite(await this.siteOf(updated.cameraId), ['events', 'processed'], {
           eventId: updated.eventId,
           cameraId: updated.cameraId,
-          siteId: await this.siteOf(updated.cameraId),
           objectType: updated.objectType,
           threatScore: updated.threatScore,
           startTime: updated.startTime,
@@ -158,7 +157,7 @@ export class PipelineWorkerService implements OnModuleInit, OnModuleDestroy {
         );
         for (const rule of matched) {
           await this.rules.recordMatch(updated.eventId, rule.id).catch((err: Error) => this.log.error(`rule match persist: ${err.message}`));
-          publishSentinel('sentinel/events/rule_matched', { eventId: updated.eventId, ruleId: rule.id, threatScore: updated.threatScore, siteId: await this.siteOf(updated.cameraId) });
+          publishSite(await this.siteOf(updated.cameraId), ['events', 'rule_matched'], { eventId: updated.eventId, ruleId: rule.id, threatScore: updated.threatScore });
         }
         const reasons = [
           ...matched.map((r) => `Rule matched: ${r.name}`),

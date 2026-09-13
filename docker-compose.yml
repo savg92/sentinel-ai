@@ -24,7 +24,7 @@ services:
       - "traefik.http.middlewares.traefik-auth.basicauth.usersfile=/etc/traefik/dynamic/traefik-users.htpasswd"
 
   postgres:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:pg18
     container_name: sentinel_postgres
     environment:
       POSTGRES_DB: sentinel_ai

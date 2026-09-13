@@ -16,12 +16,13 @@ from .topics import (
     HA_EVENT_FACE_RECOGNIZED,
     HA_EVENT_NOTIFICATION_SENT,
     HA_EVENT_RULE_MATCHED,
-    TOPIC_FACE_RECOGNIZED,
-    TOPIC_NOTIFICATION_SENT,
-    TOPIC_RULE_MATCHED,
     parse_face_recognized,
     parse_notification_sent,
     parse_rule_matched,
+    topic_face_recognized,
+    topic_notification_sent,
+    topic_rule_matched,
+    wants_site,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -30,7 +31,9 @@ PLATFORMS = ["sensor", "binary_sensor"]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = {"cameras": list(entry.options.get("cameras", entry.data.get("cameras", [])))}
+    data = entry.options.get("cameras", entry.data.get("cameras", []))
+    site_id = entry.options.get("site_id", entry.data.get("site_id", "default"))
+    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = {"cameras": list(data), "site_id": site_id}
 
     async def forward(topic: str, parser, ha_event: str):
         from homeassistant.components import mqtt
@@ -38,19 +41,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         @callback
         def on_message(msg) -> None:
             try:
-                parsed = parser(json.loads(msg.payload))
+                raw = json.loads(msg.payload)
             except ValueError:
                 _LOGGER.warning("sentinel: bad JSON on %s", topic)
                 return
+            if not wants_site(raw, site_id):
+                return
+            parsed = parser(raw)
             if parsed is None:
                 return
             hass.bus.async_fire(ha_event, parsed)
 
         await mqtt.async_subscribe(hass, topic, on_message)
 
-    await forward(TOPIC_RULE_MATCHED, parse_rule_matched, HA_EVENT_RULE_MATCHED)
-    await forward(TOPIC_FACE_RECOGNIZED, parse_face_recognized, HA_EVENT_FACE_RECOGNIZED)
-    await forward(TOPIC_NOTIFICATION_SENT, parse_notification_sent, HA_EVENT_NOTIFICATION_SENT)
+    await forward(topic_rule_matched(site_id), parse_rule_matched, HA_EVENT_RULE_MATCHED)
+    await forward(topic_face_recognized(site_id), parse_face_recognized, HA_EVENT_FACE_RECOGNIZED)
+    await forward(topic_notification_sent(site_id), parse_notification_sent, HA_EVENT_NOTIFICATION_SENT)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True

@@ -36,10 +36,10 @@ describe('M4 provider payload builders', () => {
     expect(twilioAuthHeader('sid', 'tok')).toBe(`Basic ${Buffer.from('sid:tok').toString('base64')}`);
   });
 
-  it('defaults mqtt topics per camera, honoring overrides', () => {
-    expect(mqttAlertTopic(job, 'porch')).toBe('sentinel/alerts/porch');
-    expect(mqttAlertTopic(job, 'porch', 'custom/topic')).toBe('custom/topic');
-    expect(mqttAlertTopic(undefined, 'unknown')).toBe('sentinel/alerts/unknown');
+  it('defaults mqtt topics per site and camera, honoring overrides', () => {
+    expect(mqttAlertTopic(job, 'porch', 'site-a')).toBe('sentinel/site-a/alerts/porch');
+    expect(mqttAlertTopic(job, 'porch', 'site-a', 'custom/topic')).toBe('custom/topic');
+    expect(mqttAlertTopic(undefined, 'unknown', null)).toBe('sentinel/default/alerts/unknown');
   });
 
   it('shapes webhook payloads with event context', () => {

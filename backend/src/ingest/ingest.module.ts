@@ -44,7 +44,7 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
     this.client.on('connect', () => {
       this.log.log('mqtt connected');
       this.backoffMs = 1000;
-      this.client?.subscribe(['frigate/events', 'frigate/stats', 'sentinel/commands/face_reindex']);
+      this.client?.subscribe(['frigate/events', 'frigate/stats', 'sentinel/+/commands/face_reindex']);
     });
     this.client.on('message', (topic, buf) => {
       void this.handle(topic, buf.toString());
@@ -59,7 +59,8 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
 
   async handle(topic: string, raw: string) {
     if (topic === 'frigate/stats') return { ephemeral: true }; // → Health service, never persisted.
-    if (topic === 'sentinel/commands/face_reindex') return this.handleReindex(raw);
+    const cmdMatch = topic.match(/^sentinel\/([^/]+)\/commands\/face_reindex$/);
+    if (cmdMatch) return this.handleReindex(raw, cmdMatch[1]);
     try {
       const msg = JSON.parse(raw) as {
         id?: string; camera?: string; label?: string; type?: string; zones?: string[]; box?: [number, number, number, number];
@@ -107,10 +108,11 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
       return { error: true };
     }
   }
-  private async handleReindex(raw: string) {
+  private async handleReindex(raw: string, topicSite: string) {
     try {
       const cmd = JSON.parse(raw) as { site_id?: string };
       if (!cmd.site_id) return { error: true, reason: 'missing site_id' };
+      if (cmd.site_id !== topicSite) return { error: true, reason: 'topic/payload site mismatch' };
       const pinned = this.commandSite();
       if (pinned && pinned !== cmd.site_id) return { skipped: true, reason: 'site pin mismatch' };
       return await this.faces.reindexSite(cmd.site_id);

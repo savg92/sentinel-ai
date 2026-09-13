@@ -50,14 +50,22 @@ describe('IngestService classification (FR-EIS-02/03)', () => {
 
   it('rejects reindex commands without a site_id', async () => {
     const { ingest } = wire();
-    expect(await ingest.handle('sentinel/commands/face_reindex', '{}')).toEqual({ error: true, reason: 'missing site_id' });
+    expect(await ingest.handle('sentinel/site-a/commands/face_reindex', '{}')).toEqual({ error: true, reason: 'missing site_id' });
+  });
+
+  it('rejects reindex commands whose topic and payload sites disagree', async () => {
+    const { ingest } = wire();
+    expect(await ingest.handle('sentinel/site-a/commands/face_reindex', JSON.stringify({ site_id: 'site-b' }))).toEqual({
+      error: true,
+      reason: 'topic/payload site mismatch',
+    });
   });
 
   it('skips reindex commands pinned to another site', async () => {
     process.env.SENTINEL_SITE_ID = 'site-a';
     try {
       const { ingest } = wire();
-      expect(await ingest.handle('sentinel/commands/face_reindex', JSON.stringify({ site_id: 'site-b' }))).toEqual({
+      expect(await ingest.handle('sentinel/site-b/commands/face_reindex', JSON.stringify({ site_id: 'site-b' }))).toEqual({
         skipped: true,
         reason: 'site pin mismatch',
       });
@@ -72,7 +80,7 @@ describe('IngestService classification (FR-EIS-02/03)', () => {
       const faces = new FacesService(null);
       faces.reindexSite = async (siteId: string) => ({ siteId, examined: 2, assigned: 1 });
       const { ingest } = wire(faces);
-      expect(await ingest.handle('sentinel/commands/face_reindex', JSON.stringify({ site_id: 'site-a' }))).toEqual({
+      expect(await ingest.handle('sentinel/site-a/commands/face_reindex', JSON.stringify({ site_id: 'site-a' }))).toEqual({
         siteId: 'site-a',
         examined: 2,
         assigned: 1,

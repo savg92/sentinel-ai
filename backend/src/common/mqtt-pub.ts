@@ -22,3 +22,16 @@ export function publishSentinel(topic: string, payload: unknown): void {
     log.warn(`publish ${topic}: ${(err as Error).message}`);
   }
 }
+
+/** Namespace for rows predating multitenancy (backfilled to the default site). */
+export const DEFAULT_NAMESPACE = 'default';
+
+/** Per-site topic namespace: sentinel/<site>/<rest> (06-api-spec §3). */
+export function siteTopic(siteId: string | null | undefined, ...rest: string[]): string {
+  return ['sentinel', siteId ?? DEFAULT_NAMESPACE, ...rest].join('/');
+}
+
+/** Publish a site-stamped frame on its namespaced topic; payload always carries siteId. */
+export function publishSite(siteId: string | null | undefined, rest: string[], payload: Record<string, unknown>): void {
+  publishSentinel(siteTopic(siteId, ...rest), { ...payload, siteId: siteId ?? DEFAULT_NAMESPACE });
+}

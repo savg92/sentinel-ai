@@ -10,7 +10,7 @@ import { AuditModule } from '../audit/audit.module';
 import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
 import { DbModule } from '../db/db.module';
-import { publishSentinel } from '../common/mqtt-pub';
+import { publishSite } from '../common/mqtt-pub';
 import { RealtimeGateway } from '../realtime/realtime.module';
 import { RealtimeModule } from '../realtime/realtime.module';
 import { SiteId } from '../tenant/site-id';
@@ -65,9 +65,9 @@ export class FacesService {
           siteId = cam?.siteId ?? null;
         }
       }
-      const payload = { recognitionId: row.id, ...row, ...(cameraId ? { cameraId } : {}), siteId };
+      const payload = { recognitionId: row.id, ...row, ...(cameraId ? { cameraId } : {}) };
       this.gateway?.emitFaceRecognition(payload);
-      publishSentinel('sentinel/events/face_recognized', payload);
+      publishSite(siteId, ['events', 'face_recognized'], payload);
     } catch (err) {
       this.log.debug(`face:recognition emit skipped: ${(err as Error).message}`);
     }
@@ -398,7 +398,7 @@ export class FacesController {
     const cmd = { site_id: siteId, at: new Date().toISOString() };
     this.audit.record('face.reindex', 'face_recognition', undefined, siteId);
     if (process.env.SKIP_MQTT === '1') return { ...await this.faces.reindexSite(siteId), via: 'inline' };
-    publishSentinel('sentinel/commands/face_reindex', cmd);
+    publishSite(siteId, ['commands', 'face_reindex'], cmd);
     return { siteId, via: 'mqtt', published: true };
   }
 }

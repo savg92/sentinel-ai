@@ -2,7 +2,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { BehaviorLog as BehaviorRow, PersistedEvent as EventRow } from '@prisma/client';
 import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
-import { publishSentinel } from '../common/mqtt-pub';
+import { publishSite } from '../common/mqtt-pub';
 import { siteForbidden } from '../tenant/tenant.module';
 
 export interface SentinelEvent {
@@ -198,7 +198,7 @@ export class EventsService {
         const cam = await this.prisma.camera.findUnique({ where: { id: evt.cameraId }, select: { siteId: true } });
         site = cam?.siteId ?? null;
       }
-      publishSentinel('sentinel/recordings/bookmarked', { eventId: id, cameraId: evt?.cameraId ?? null, siteId: site, note: note ?? null });
+      publishSite(site, ['recordings', 'bookmarked'], { eventId: id, cameraId: evt?.cameraId ?? null, note: note ?? null });
     } else {
       this.memoryBookmarks.set(id, { eventId: id, note });
     }

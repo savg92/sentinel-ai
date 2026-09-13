@@ -184,17 +184,19 @@ Emitted on a periodic interval and on state change (camera online/offline, CPU/m
 
 The MQTT broker (Mosquitto by default; swappable per the platform's modularity principle) is the system's sole event bus — Redis is never used as a substitute (see `03-architecture.md` §4).
 
-| Topic Pattern | Publisher | Subscriber | Purpose | Tenant ACL (proposed) |
+| Topic Pattern | Publisher | Subscriber | Purpose | Tenant enforcement |
 | :--- | :--- | :--- | :--- | :--- |
-| `frigate/events` | Frigate NVR | Event Ingest Service | Raw detection event stream (start, update, end) | Pre-tenant ingest path; site resolved at ingest via camera mapping (proposed). |
-| `frigate/stats` | Frigate NVR | Health & Observability Service | System performance, FPS, detector temperatures (ephemeral) | Pre-tenant ingest path; stats carry no tenant data (proposed). |
-| `sentinel/events/processed` | Event Pipeline Worker (BullMQ) | WebSocket Gateway, Home Assistant integration | Processed events with threat scores attached | Gateway dual-emits globally and to the owning `site:{id}` room (enforced). |
-| `sentinel/alerts/<camera>` | Notification Engine (M4 mqtt channel) | Home Assistant integration, local automation hubs | Notification-grade alerts per camera, JSON with score + reasons | Same site scoping as notification delivery (proposed). |
-| `sentinel/events/rule_matched` | Rule Engine | Local subscribers (e.g. future Home Assistant integration) | Durable "rule matched" events, published for local consumption (SRS IR-01) | Subscriber ACL must present a site claim matching the rule's site (proposed). |
-| `sentinel/events/face_recognized` | Face Provider | Local subscribers | Durable "face recognized" events | Subscriber ACL must present a site claim matching the profile's site (proposed). |
-| `sentinel/events/notification_sent` | Notification Engine | Local subscribers | Durable "notification sent" events | Subscriber ACL must present a site claim matching the event's site (proposed). |
-| `sentinel/recordings/bookmarked` | Backend API | Local subscribers | Durable "recording bookmarked" events | Publisher stamps the owning site; subscribers filter by site claim (proposed). |
-| `sentinel/commands/face_reindex` | NestJS API | Python AI Service | Trigger background re-indexing of vector embeddings | Command carries `site_id`; the worker re-indexes only that site's profiles (proposed). |
+| `frigate/events` | Frigate NVR | Event Ingest Service | Raw detection event stream (start, update, end) | Pre-tenant ingest path; site resolved at ingest via camera mapping (enforced). |
+| `frigate/stats` | Frigate NVR | Health & Observability Service | System performance, FPS, detector temperatures (ephemeral) | Pre-tenant ingest path; stats carry no tenant data (enforced). |
+| `sentinel/<site>/events/processed` | Event Pipeline Worker (BullMQ) | WebSocket Gateway, Home Assistant integration | Processed events with threat scores attached | Namespaced publish plus `siteId` stamp; HA subscribes its site namespace and drops mismatches (enforced). |
+| `sentinel/<site>/alerts/<camera>` | Notification Engine (mqtt channel) | Home Assistant integration, local automation hubs | Notification-grade alerts per camera, JSON with score + reasons | Namespaced publish plus `siteId` stamp (enforced). |
+| `sentinel/<site>/events/rule_matched` | Rule Engine | Local subscribers | Durable "rule matched" events, published for local consumption (SRS IR-01) | Namespaced publish plus `siteId` stamp (enforced). |
+| `sentinel/<site>/events/face_recognized` | Face Provider | Local subscribers | Durable "face recognized" events | Namespaced publish plus `siteId` stamp (enforced). |
+| `sentinel/<site>/events/notification_sent` | Notification Engine | Local subscribers | Durable "notification sent" events | Namespaced publish plus `siteId` stamp (enforced). |
+| `sentinel/<site>/recordings/bookmarked` | Backend API | Local subscribers | Durable "recording bookmarked" events | Publisher stamps the owning site on its namespace (enforced). |
+| `sentinel/<site>/commands/face_reindex` | NestJS API | Ingest worker | Trigger re-match of the site's unassigned face queue | Topic site must equal payload `site_id`; workers honor the `SENTINEL_SITE_ID` pin (enforced). |
+
+Broker ACLs (`config/mosquitto/acl.conf`, enforced): anonymous access disabled; the `sentinel` service account holds `sentinel/#` plus `frigate/#` read; per-site edge credentials (provisioned via `scripts/mqtt-add-site-user.sh`, one broker user per site id) are confined by `pattern read sentinel/%u/#` to their own namespace at the broker.
 
 ---
 

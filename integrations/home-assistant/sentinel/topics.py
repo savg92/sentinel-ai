@@ -1,15 +1,36 @@
 """Pure MQTT topic/payload parsing for the Sentinel HA integration.
 
 Kept free of `homeassistant` imports so it runs under plain pytest.
-Topic scheme mirrors docs/06-api-spec.md §3 (sentinel/* rows).
+Topic scheme mirrors docs/06-api-spec.md §3 (sentinel/<site>/* rows):
+every frame carries its owning site in both topic namespace and payload.
 """
 from __future__ import annotations
 
-TOPIC_PROCESSED = "sentinel/events/processed"
-TOPIC_RULE_MATCHED = "sentinel/events/rule_matched"
-TOPIC_FACE_RECOGNIZED = "sentinel/events/face_recognized"
-TOPIC_NOTIFICATION_SENT = "sentinel/events/notification_sent"
-TOPIC_ALERTS = "sentinel/alerts/+"
+DEFAULT_SITE = "default"
+
+
+def site_prefix(site_id: str | None) -> str:
+    return f"sentinel/{site_id or DEFAULT_SITE}"
+
+
+def topic_processed(site_id: str | None) -> str:
+    return f"{site_prefix(site_id)}/events/processed"
+
+
+def topic_rule_matched(site_id: str | None) -> str:
+    return f"{site_prefix(site_id)}/events/rule_matched"
+
+
+def topic_face_recognized(site_id: str | None) -> str:
+    return f"{site_prefix(site_id)}/events/face_recognized"
+
+
+def topic_notification_sent(site_id: str | None) -> str:
+    return f"{site_prefix(site_id)}/events/notification_sent"
+
+
+def topic_alerts(site_id: str | None) -> str:
+    return f"{site_prefix(site_id)}/alerts/+"
 
 HA_EVENT_RULE_MATCHED = "sentinel_rule_matched"
 HA_EVENT_FACE_RECOGNIZED = "sentinel_face_recognized"
@@ -22,6 +43,19 @@ def _str(payload: dict, *keys: str, default: str = "") -> str:
         if isinstance(value, str) and value:
             return value
     return default
+
+
+def site_of(payload: dict) -> str:
+    """Owning site of a frame (payload stamp; topic namespace is authoritative)."""
+    if not isinstance(payload, dict):
+        return DEFAULT_SITE
+    return _str(payload, "siteId", "site_id", default=DEFAULT_SITE)
+
+
+def wants_site(payload: dict, site_id: str | None) -> bool:
+    """True when a frame belongs to this integration instance's site."""
+    want = site_id or DEFAULT_SITE
+    return site_of(payload) == want
 
 
 def parse_processed(payload: dict) -> dict | None:
