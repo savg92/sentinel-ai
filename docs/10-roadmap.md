@@ -35,6 +35,7 @@ flowchart LR
 - [x] Outbound notification channels: Telegram, Email, Push — with per-camera/zone rate limiting (FR-NFS-03) and channel configuration/test-send endpoints.
 - [x] Storage estimation: per-camera disk usage/runway based on resolution, bitrate, and retention (FR-STORE-01).
 - [x] Automated event history retention and partitioning cleanup jobs, configurable per camera (FR-STORE-03).
+- [ ] Dashboard locale coverage EN/ES/DE per ADR-011 (proposed localization spec, see `12-localization.md`).
 - _Status 2026-09-11: implemented (zones/rules/notifications/retention modules, BullMQ scoring chain with zone multipliers, dashboard pages). Live delivery verification pending a Docker host._
 
 ## Milestone 2: Advanced Behavioral Analytics
@@ -67,6 +68,7 @@ flowchart LR
 - [x] Additional notification channels: SMS, Discord, Slack, MQTT, generic Webhooks (deferred here per PRD §6 Out of Scope).
 - [x] Home Assistant native integration component, consuming the `sentinel/events/*` MQTT topics already published from M1 onward (`06-api-spec.md` §3).
 - _Status 2026-09-11 (partial M4): channels + HA integration implemented; multitenancy/RBAC/MFA/SDK/CLI-MCP remain open._
+- _Status 2026-09-12 (M4 multitenancy backend complete in working tree, uncommitted): `Site`/`Membership`/`Permission` models + `004_multitenancy` migration (sites/memberships/permissions tables, `site_id` on cameras/rules/audit_log/face_profiles, RLS backstop policies, default-site backfill), `TenantModule` with global `TenantGuard` (X-Site-ID + RBAC per `07-security.md` §2.4, `403 site_forbidden` per `06-api-spec.md` §1.0, `SitesController`), site-scoping wired across cameras/zones (via camera)/rules/events (via camera)/faces (profiles direct, unassigned via event camera)/notifications history/audit (`audit_log.site_id`) plus `site:{id}` WS rooms with dual emit; `tsc --noEmit` clean, 40/40 backend tests pass. M4 checkboxes stay open until committed + live-stack verified._
 - [ ] Plugin extension SDK and public REST/gRPC API.
   - [ ] Agent CLI surface (`sentinel` commands, `--format` default `json`) per `11-agent-interface.md` §§1–4 and ADR-010.
   - [ ] Agent MCP stdio tool surface (`sentinel_*` tools) per `11-agent-interface.md` §5 and ADR-010.

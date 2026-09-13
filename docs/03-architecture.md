@@ -172,6 +172,7 @@ Enforcement-point list (in check order; checks run before event fan-out): REST g
 - Low-latency live video via native WebRTC component connected to go2rtc, with MJPEG fallback.
 - Interactive polygonal map editor for defining camera zones.
 - Event timeline filterable by date, camera, threat score, identity, and zone; storage and health widgets driven by the Observability service.
+- Localization (proposed, see ADR-011): the presentation layer renders per-locale EN/ES/DE strings from the `12-localization.md` §3–§4 conventions; locale state lives in the dashboard, and the API stays locale-neutral.
 
 ---
 

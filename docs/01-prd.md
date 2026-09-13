@@ -21,6 +21,7 @@ These apply across all features and personas, and are treated as first-class req
 - **NFR-04 — Extend, Don't Duplicate**: Ingestion, recording, motion/object detection, tracking, and streaming are always sourced from Frigate/go2rtc; Sentinel AI never re-implements them.
 - **NFR-05 — Resilience**: The system must recover cleanly from camera disconnects, MQTT restarts, database restarts, disk-full conditions, and power loss without data corruption or requiring manual intervention.
 - **NFR-06 — Streaming Latency**: Live view latency should be under 500ms via WebRTC, with automatic fallback to MJPEG when WebRTC is unavailable.
+- **NFR-07 — UI Language Support (proposed, see ADR-011)**: The dashboard UI must render in the active locale from the EN (default) + ES + DE set, covering UI surfaces only per `12-localization.md`.
 
 ---
 
@@ -78,6 +79,7 @@ Each story is tagged with the roadmap milestone (see `10-roadmap.md` / charter �
 ### 5.5 Dashboard & Streaming *(Milestone 0–1)*
 - **US-08**: As a user, I want low-latency live streams (< 500ms latency) using WebRTC via go2rtc embedded in the frontend dashboard, with automatic MJPEG fallback. *(M0)*
 - **US-09**: As a user, I want an event timeline dashboard filtered by date, camera, threat score, face identity, and zone. *(M1, face identity filter depends on M3)*
+- **US-10**: As a Spanish/German-speaking user, I want the dashboard UI in my language so I can operate Sentinel AI without English. *(M1, proposed, see ADR-011)*
 
 ### 5.6 Multi-user & multitenant (Milestone 4)
 

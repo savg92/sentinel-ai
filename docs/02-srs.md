@@ -65,6 +65,7 @@ This Software Requirements Specification (SRS) details the functional, non-funct
 - **FR-API-02**: Must expose a WebSocket channel (fanned out via Redis) for real-time event and health-status updates to the dashboard.
 - **FR-API-03**: Must support adding a camera by supplying RTSP/ONVIF connection details, provisioning it in Frigate without requiring manual Frigate config edits.
 - **FR-API-04**: Must provide a playback endpoint that proxies/links to Frigate-managed recordings for a given camera and time range.
+- **FR-API-05 (proposed, see ADR-011)**: The dashboard must render all UI strings per the active locale (EN/ES/DE) with EN fallback, following the catalog and conventions in `12-localization.md`.
 
 ### 3.8 Health & Observability Subsystem (HOS)
 - **FR-HOS-01**: Must report per-camera online/offline status, derived from Frigate heartbeat/ephemeral events.
@@ -106,6 +107,11 @@ This Software Requirements Specification (SRS) details the functional, non-funct
 - **NFR-HW-01**: The system must run unmodified across all four defined hardware profiles (Development, Budget, Recommended, Performance), with feature availability — not core stability — as the only variable.
 - **NFR-HW-02**: The system must not assume the presence of a GPU or Coral TPU; their absence must trigger degradation to CPU-based or reduced-accuracy pipelines rather than failure.
 
+### 4.5 Localization & Language Support (proposed, see ADR-011)
+
+- **NFR-LOC-01**: Switching the dashboard locale must apply without data loss or relogin.
+- **NFR-LOC-02**: A missing locale key must fall back to EN and never render blank.
+
 ---
 
 ## 5. Interface Requirements
@@ -116,3 +122,4 @@ This Software Requirements Specification (SRS) details the functional, non-funct
 - **IR-04 (IFaceProvider)**: Internal REST/gRPC interface between the backend and any face recognition provider implementation (Frigate-native, InsightFace, future providers), per FR-FRS-01.
 - **IR-05 (Notification Channels)**: Outbound integrations to Telegram Bot API, SMTP, and push notification services; each implemented as an independently-failing plugin behind a common notification interface.
 - **IR-06 (Tenant Context, Milestone 4 — proposed)**: Site-scoped requests carry the proposed `X-Site-ID` header validated against `memberships` (see ADR-009; FR-MT-02/FR-MT-03).
+- **IR-07 (Dashboard Locale Negotiation, proposed, see ADR-011)**: The dashboard negotiates its locale via browser detection plus a persisted per-user manual switch; locale travels with the UI session, not per API call (the API stays locale-neutral).
