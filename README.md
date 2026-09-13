@@ -66,7 +66,7 @@ All system documentation, architecture decision records, and specification manua
 9. [08 Deployment & Infrastructure](./docs/08-deployment.md) — Docker Compose, TLS via Traefik, secrets, hardware-profile overrides, update strategy.
 10. [09 Testing Strategy](./docs/09-testing.md) — Full testing pyramid: unit, integration, E2E, AI evaluation, performance, reliability, security, hardware validation.
 11. [10 Product Roadmap](./docs/10-roadmap.md) — Milestone breakdown from Foundation (M0) to Platform (M4).
-12. [11 Agent Interface](./docs/11-agent-interface.md) — Agent-operable CLI commands plus stdio MCP tool mirror with contract mapping (proposed, Milestone 4).
+12. [11 Agent Interface](./docs/11-agent-interface.md) — Agent-operable CLI commands plus stdio MCP tool mirror with contract mapping (implemented: `cli/`).
 13. [12 Dashboard Localization](./docs/12-localization.md) — EN/ES/DE UI string inventory, locale strategy, and key/format conventions (proposed, see ADR-011).
 
 ### Architecture Decision Records (ADRs)

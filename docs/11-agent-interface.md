@@ -2,7 +2,7 @@
 
 > **Status**: Proposed (Milestone 4) — Status: Proposed (Milestone 4). Everything in this document is a specification for a future implementation (see ADR-010); no CLI binary or MCP server ships until Milestone 4.
 
-## 1. Conventions (proposed)
+## 1. Conventions (implemented: cli/)
 
 The machine-operable surface of Sentinel AI is a single binary plus a Model Context Protocol tool mirror specified in §5. Both surfaces map to the REST contracts in `06-api-spec.md` and enforce the RBAC roles in `07-security.md` §2.4.
 
@@ -26,7 +26,7 @@ The machine-operable surface of Sentinel AI is a single binary plus a Model Cont
 Terminology guard for this document: a user security role is an RBAC role (`Owner` / `Site-Admin` / `Operator` / `Viewer`).
 A face-identity label is an identity tier (`family` / `friend` / `service` / `unknown`, per `05-data-model.md` §3.4): it tunes threat scoring and is never a login role.
 
-## 2. Events commands (proposed)
+## 2. Events commands (implemented: cli/)
 
 Events commands mirror `06-api-spec.md` §1.5 (`GET /events`, `GET /events/:id`, `POST /events/:id/bookmark`) and the face-review endpoints in §1.6. Output JSON field names are identical to the API payload keys (`threat_score_breakdown`, `faceProfileId`, etc.).
 
@@ -66,7 +66,7 @@ Events commands mirror `06-api-spec.md` §1.5 (`GET /events`, `GET /events/:id`,
   {"unassigned":[{"id":"fr_112","snapshot":"snap_112.jpg","similarity":0.81},{"id":"fr_113","snapshot":"snap_113.jpg","similarity":0.66}]}
   ```
 
-## 3. Management commands (proposed)
+## 3. Management commands (implemented: cli/)
 
 Management commands mirror `06-api-spec.md` §§1.2–1.4, §1.6 (profiles), and §1.7 (channels). Every command takes `--site`; cross-site access returns `403 site_forbidden`. RBAC allow/403 follows `06-api-spec.md` §1.8: `Owner` and `Site-Admin` allow in scope; `Operator`/`Viewer` get 403 on writes (reads per §1.8). Every delete/remove/disable requires `--confirm` (without it, print the planned action and exit 2).
 
@@ -101,7 +101,7 @@ Management commands mirror `06-api-spec.md` §§1.2–1.4, §1.6 (profiles), and
   - `sentinel faces enroll --name <name> --tier <family|friend|service> --image <path> --site <site-id>` — create a profile and upload a sample image for a `pgvector` enrollment embedding (mirrors `POST /faces/profiles` + `POST /faces/profiles/:id/enroll`). The `--tier` flag takes the face-identity tier, never an RBAC role.
   - `sentinel faces remove-profile <id> --site <site-id> --confirm` — remove a profile and its enrolled embeddings (mirrors `DELETE /faces/profiles/:id`).
 
-## 4. Ops commands (proposed)
+## 4. Ops commands (implemented: cli/)
 
 Ops commands mirror the system endpoints in `06-api-spec.md` §1.1, the storage estimate in §1.2, and the analytics summary in §1.5. All commands take `--site`; audit reads are per-tenant scoped. On 429 the command prints a retry hint and exits 4 (per §1 conventions and `07-security.md` §4). `Viewer`/`Operator` reads follow `07-security.md` §2.5 (assigned cameras/sites, no snapshot export for `Viewer`).
 
@@ -117,7 +117,7 @@ Ops commands mirror the system endpoints in `06-api-spec.md` §1.1, the storage 
 - `sentinel audit-log [--user/--action/--from/--to] --site <site-id>` — paginated per-tenant audit trail (mirrors `GET /audit-log`, NFR-SEC-05); cross-site reads require `Owner`, others are scoped to assigned sites.
 - `sentinel analytics summary [--camera/--from/--to] --site <site-id>` — aggregate stats: event volume trends, zone activity (mirrors `GET /analytics/summary`).
 
-## 5. MCP tool surface (proposed, stdio)
+## 5. MCP tool surface (implemented: cli/src/mcp.ts, stdio)
 
 The MCP server runs over stdio only (spawned as a subprocess by the agent host — no ports, no TLS; HTTP transport explicitly deferred per ADR-010). One tool per operation group, named exactly `sentinel_<group>_<op>` (all-lowercase snake_case). Every tool takes a required `site_id` string (maps `X-Site-ID` / the `site:{id}` claim, following the WebSocket `site:{id}` rooms in `06-api-spec.md` §2 and the MQTT site-claim ACLs in §3); cross-scope calls return `site_forbidden` error structs. Write tools take a required `confirm: true` boolean (mirroring the CLI `--confirm` rule in §1).
 
@@ -145,7 +145,7 @@ Example tool call (JSON-RPC message over stdio, abbreviated):
 
     {"tool": "sentinel_events_search", "input": {"site_id": "home", "min_threat": 70}}
 
-## 6. Contract mapping and auth (proposed)
+## 6. Contract mapping and auth (implemented)
 
 Every command (§§2–4) and tool (§5) maps to exactly one `06-api-spec.md` endpoint group. Cross-cutting requirements: FR-MT-02 (RBAC enforced per `06-api-spec.md` §1.8) governs all management writes; FR-MT-03 (site scoping, `403 site_forbidden`) governs every site-scoped call; FR-MT-04 (per-tenant audit, `audit_log.site_id`, 1-year retention) governs `audit-log`. User stories: US-MT-01 (site-admin manages cameras/zones/rules/channels) covers management writes; US-MT-02 (operator scoped view) covers scoped reads; US-MT-03 (viewer read-only, no export) covers read-only access; US-MT-04 (per-site audit trail) covers `audit-log`.
 

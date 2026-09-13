@@ -1,0 +1,15 @@
+{
+  "name": "sentinel-cli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "sentinel operator CLI plus stdio MCP tool mirror (docs/11-agent-interface.md, ADR-010)",
+  "type": "module",
+  "bin": {
+    "sentinel": "./src/main.ts",
+    "sentinel-mcp": "./src/mcp.ts"
+  },
+  "scripts": {
+    "test": "bun test src/",
+    "smoke": "bun src/main.ts --help"
+  }
+}
