@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
+import { LanguageSwitch, useLocale } from '../../components/LocaleProvider';
 
 interface ChannelState {
   channel: string;
@@ -12,6 +13,7 @@ interface ChannelState {
 export default function ChannelsPage() {
   const [channels, setChannels] = useState<ChannelState[]>([]);
   const [result, setResult] = useState('');
+  const { tr } = useLocale();
 
   async function refresh() {
     const res = await api('/notifications/channels');
@@ -34,14 +36,15 @@ export default function ChannelsPage() {
 
   return (
     <main>
-      <h1>Notification channels (FR-NFS-02)</h1>
-      <p>Channel credentials are configured server-side (secrets + channel config JSON); this page only toggles and test-sends.</p>
+      <LanguageSwitch />
+      <h1>{tr('channels.title')}</h1>
+      <p>{tr('channels.note')}</p>
       <ul>
         {channels.map((c) => (
           <li key={c.channel}>
-            <strong>{c.channel}</strong> — {c.enabled ? 'enabled' : 'disabled'} (threshold {c.threshold}, {c.configured ? 'configured' : 'not configured'}){' '}
-            <button onClick={() => toggle(c)}>{c.enabled ? 'Disable' : 'Enable'}</button>{' '}
-            <button onClick={() => test(c.channel)}>Test send</button>
+            <strong>{tr('channels.row', { channel: c.channel, state: c.enabled ? tr('channels.stateOn') : tr('channels.stateOff'), threshold: c.threshold, cfg: c.configured ? tr('channels.configured') : tr('channels.notConfigured') })}</strong>{' '}
+            <button onClick={() => toggle(c)}>{c.enabled ? tr('channels.disable') : tr('channels.enable')}</button>{' '}
+            <button onClick={() => test(c.channel)}>{tr('channels.testSend')}</button>
           </li>
         ))}
       </ul>

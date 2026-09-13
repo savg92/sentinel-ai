@@ -1,6 +1,8 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api } from '../../../lib/api';
+import { formatDate } from '../../../lib/format';
+import { LanguageSwitch, useLocale } from '../../../components/LocaleProvider';
 
 interface BehaviorEntry {
   behaviorType: string;
@@ -29,6 +31,7 @@ interface EventDetail {
 export default function EventDetail({ params }: { params: { id: string } }) {
   const [evt, setEvt] = useState<EventDetail | null>(null);
   const [msg, setMsg] = useState('');
+  const { tr, locale } = useLocale();
 
   useEffect(() => {
     api(`/events/${params.id}`)
@@ -39,38 +42,39 @@ export default function EventDetail({ params }: { params: { id: string } }) {
 
   async function bookmark() {
     const res = await api(`/events/${params.id}/bookmark`, { method: 'POST', body: JSON.stringify({}) });
-    setMsg(res.ok ? 'Bookmarked — exempt from retention pruning.' : `Bookmark failed (${res.status}).`);
+    setMsg(res.ok ? tr('events.bookmarked') : tr('events.bookmarkFailed', { status: res.status }));
   }
 
-  if (evt === null) return <main><p>Loading event…</p></main>;
+  if (evt === null) return <main><p>{tr('events.loading')}</p></main>;
 
   return (
     <main>
-      <h1>Event {evt.eventId}</h1>
-      <p>{evt.objectType} @ {evt.cameraId} — score {evt.threatScore} ({evt.startTime})</p>
-      <h2>Threat breakdown</h2>
+      <LanguageSwitch />
+      <h1>{tr('events.detailTitle', { id: evt.eventId })}</h1>
+      <p>{tr('events.row', { object: evt.objectType, camera: evt.cameraId, score: evt.threatScore, time: formatDate(locale, evt.startTime) })}</p>
+      <h2>{tr('events.threatTitle')}</h2>
       <pre>{JSON.stringify(evt.threatScoreBreakdown ?? {}, null, 2)}</pre>
-      <h2>Behavior</h2>
+      <h2>{tr('events.behaviorTitle')}</h2>
       {evt.behavior.length === 0 ? (
-        <p>No behavior analysis yet.</p>
+        <p>{tr('events.behaviorEmpty')}</p>
       ) : (
         <ul>
           {evt.behavior.map((b, i) => (
-            <li key={i}>{b.behaviorType} — dwell {b.dwellSeconds}s, {b.crossingCount} crossings ({b.at})</li>
+            <li key={i}>{tr('events.behaviorRow', { type: b.behaviorType, dwell: b.dwellSeconds ?? 0, cross: b.crossingCount ?? 0, at: formatDate(locale, b.at) })}</li>
           ))}
         </ul>
       )}
-      <h2>Rule matches</h2>
+      <h2>{tr('events.rulesTitle')}</h2>
       {evt.ruleMatches.length === 0 ? (
-        <p>No rules matched.</p>
+        <p>{tr('events.rulesEmpty')}</p>
       ) : (
         <ul>
           {evt.ruleMatches.map((m, i) => (
-            <li key={i}>{m.ruleName ?? m.ruleId} ({m.matchedAt})</li>
+            <li key={i}>{m.ruleName ?? m.ruleId} ({formatDate(locale, m.matchedAt)})</li>
           ))}
         </ul>
       )}
-      <button onClick={bookmark}>Bookmark recording</button>
+      <button onClick={bookmark}>{tr('events.bookmark')}</button>
       {msg && <p>{msg}</p>}
     </main>
   );

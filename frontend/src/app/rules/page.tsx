@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
+import { LanguageSwitch, useLocale } from '../../components/LocaleProvider';
 
 interface Camera {
   id: string;
@@ -33,6 +34,7 @@ export default function RulesPage() {
   const [timeStart, setTimeStart] = useState('');
   const [timeEnd, setTimeEnd] = useState('');
   const [minScore, setMinScore] = useState('0');
+  const { tr } = useLocale();
 
   useEffect(() => {
     api('/rules')
@@ -89,43 +91,44 @@ export default function RulesPage() {
 
   return (
     <main>
-      <h1>Rules (FR-RES-02)</h1>
+      <LanguageSwitch />
+      <h1>{tr('rules.title')}</h1>
       <ul>
         {rules.map((r) => (
           <li key={r.id}>
             [{r.enabled ? 'on' : 'off'}] <strong>{r.name}</strong> — {r.objectType}
             {r.timeStart ? ` ${r.timeStart}–${r.timeEnd}` : ''} min {r.minThreatScore}{' '}
-            <button onClick={() => toggle(r)}>{r.enabled ? 'Disable' : 'Enable'}</button>{' '}
-            <button onClick={() => remove(r.id)}>Delete</button>
+            <button onClick={() => toggle(r)}>{r.enabled ? tr('rules.disable') : tr('rules.enable')}</button>{' '}
+            <button onClick={() => remove(r.id)}>{tr('rules.delete')}</button>
           </li>
         ))}
       </ul>
-      <h2>New rule</h2>
+      <h2>{tr('rules.newTitle')}</h2>
       <form onSubmit={create}>
-        <input placeholder="Rule name" value={name} onChange={(e) => setName(e.target.value)} required />
+        <input placeholder={tr('rules.namePh')} value={name} onChange={(e) => setName(e.target.value)} required />
         <select value={objectType} onChange={(e) => setObjectType(e.target.value)}>
-          <option value="person">person</option>
-          <option value="car">car</option>
-          <option value="dog">dog</option>
-          <option value="cat">cat</option>
-          <option value="*">any (*)</option>
+          <option value="person">{tr('rules.person')}</option>
+          <option value="car">{tr('rules.car')}</option>
+          <option value="dog">{tr('rules.dog')}</option>
+          <option value="cat">{tr('rules.cat')}</option>
+          <option value="*">{tr('rules.any')}</option>
         </select>
         <select value={cameraId} onChange={(e) => setCameraId(e.target.value)}>
-          <option value="">All cameras</option>
+          <option value="">{tr('rules.allCameras')}</option>
           {cameras.map((c) => (
             <option key={c.id} value={c.id}>{c.name}</option>
           ))}
         </select>
         <select value={zoneId} onChange={(e) => setZoneId(e.target.value)}>
-          <option value="">All zones</option>
+          <option value="">{tr('rules.allZones')}</option>
           {zones.map((z) => (
             <option key={z.id} value={z.id}>{z.name}</option>
           ))}
         </select>
         <input type="time" value={timeStart} onChange={(e) => setTimeStart(e.target.value)} />
         <input type="time" value={timeEnd} onChange={(e) => setTimeEnd(e.target.value)} />
-        <input placeholder="Min score" value={minScore} onChange={(e) => setMinScore(e.target.value)} />
-        <button type="submit">Create rule</button>
+        <input placeholder={tr('rules.minScorePh')} value={minScore} onChange={(e) => setMinScore(e.target.value)} />
+        <button type="submit">{tr('rules.create')}</button>
       </form>
     </main>
   );

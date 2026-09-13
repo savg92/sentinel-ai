@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
+import { LanguageSwitch, useLocale } from '../../components/LocaleProvider';
 
 interface Profile {
   id: string;
@@ -17,6 +18,7 @@ export default function FacesPage() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [name, setName] = useState('');
   const [role, setRole] = useState('family');
+  const { tr } = useLocale();
 
   useEffect(() => {
     api('/faces/profiles')
@@ -37,24 +39,25 @@ export default function FacesPage() {
 
   return (
     <main>
-      <h1>Face profiles (FR-FRS-05)</h1>
-      <nav><a href="/faces/review">Review queue</a></nav>
+      <LanguageSwitch />
+      <h1>{tr('faces.title')}</h1>
+      <nav><a href="/faces/review">{tr('faces.reviewNav')}</a></nav>
       <ul>
         {profiles.map((p) => (
           <li key={p.id}>
-            <a href={`/faces/${p.id}`}>{p.name}</a> ({p.role}/{p.identityTier}) — {p.visitCount} visits
+            <a href={`/faces/${p.id}`}>{tr('faces.row', { name: p.name, role: p.role, tier: p.identityTier, visits: p.visitCount })}</a>
           </li>
         ))}
       </ul>
-      <h2>New profile</h2>
+      <h2>{tr('faces.newTitle')}</h2>
       <form onSubmit={create}>
-        <input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} required />
+        <input placeholder={tr('faces.namePh')} value={name} onChange={(e) => setName(e.target.value)} required />
         <select value={role} onChange={(e) => setRole(e.target.value)}>
           {ROLES.map((r) => (
             <option key={r} value={r}>{r}</option>
           ))}
         </select>
-        <button type="submit">Create</button>
+        <button type="submit">{tr('faces.create')}</button>
       </form>
     </main>
   );

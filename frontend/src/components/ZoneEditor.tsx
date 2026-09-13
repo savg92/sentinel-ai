@@ -1,11 +1,13 @@
 'use client';
 import { useState } from 'react';
+import { useLocale } from './LocaleProvider';
 
 export type Point = [number, number];
 
 /** Click-to-draw polygon editor over a 640x360 canvas (FR-RES-01). Coordinates are normalized 0-1. */
 export function ZoneEditor({ value, onChange }: { value: Point[]; onChange: (p: Point[]) => void }) {
   const [hover, setHover] = useState<Point | null>(null);
+  const { tr } = useLocale();
   const W = 640;
   const H = 360;
 
@@ -51,9 +53,9 @@ export function ZoneEditor({ value, onChange }: { value: Point[]; onChange: (p: 
         onMouseLeave={() => setHover(null)}
       />
       <div style={{ marginTop: 8 }}>
-        <button type="button" onClick={() => onChange(value.slice(0, -1))}>Undo point</button>{' '}
-        <button type="button" onClick={() => onChange([])}>Clear</button>{' '}
-        <span>{value.length} point(s) — click to add, 3+ to close</span>
+        <button type="button" onClick={() => onChange(value.slice(0, -1))}>{tr('zones.undo')}</button>{' '}
+        <button type="button" onClick={() => onChange([])}>{tr('zones.clear')}</button>{' '}
+        <span>{tr('zones.pointsHint', { n: value.length })}</span>
       </div>
     </div>
   );

@@ -1,6 +1,8 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api, getAccessToken } from '../../../lib/api';
+import { formatDate } from '../../../lib/format';
+import { LanguageSwitch, useLocale } from '../../../components/LocaleProvider';
 
 interface Recognition {
   id: string;
@@ -22,6 +24,7 @@ interface History {
 export default function FaceDetail({ params }: { params: { id: string } }) {
   const [history, setHistory] = useState<History | null>(null);
   const [msg, setMsg] = useState('');
+  const { tr, locale } = useLocale();
 
   async function refresh() {
     const res = await api(`/faces/profiles/${params.id}/history`);
@@ -45,26 +48,27 @@ export default function FaceDetail({ params }: { params: { id: string } }) {
       body: form,
       credentials: 'include',
     });
-    setMsg(res.ok ? 'Enrolled.' : `Enroll failed (${res.status}).`);
+    setMsg(res.ok ? tr('faces.enrolled') : tr('faces.enrollFailed', { status: res.status }));
     refresh().catch(() => null);
   }
 
-  if (!history) return <main><p>Loading profile…</p></main>;
+  if (!history) return <main><p>{tr('faces.loading')}</p></main>;
 
   return (
     <main>
+      <LanguageSwitch />
       <h1>{history.name} ({history.role})</h1>
-      <p>First seen: {history.firstSeen ?? '—'} | Last seen: {history.lastSeen ?? '—'} | Visits: {history.visitCount}</p>
-      <h2>Enroll photo (FR-FRS-05)</h2>
+      <p>{tr('faces.historyLine', { first: history.firstSeen ? formatDate(locale, history.firstSeen) : '—', last: history.lastSeen ? formatDate(locale, history.lastSeen) : '—', count: history.visitCount })}</p>
+      <h2>{tr('faces.enrollTitle')}</h2>
       <form onSubmit={enroll}>
         <input type="file" accept="image/*" required />
-        <button type="submit">Upload + enroll</button>
+        <button type="submit">{tr('faces.uploadEnroll')}</button>
       </form>
       {msg && <p>{msg}</p>}
-      <h2>Recent recognitions</h2>
+      <h2>{tr('faces.recentTitle')}</h2>
       <ul>
         {history.recent.map((r) => (
-          <li key={r.id}>{r.createdAt} — similarity {r.similarity?.toFixed(3) ?? '—'}</li>
+          <li key={r.id}>{formatDate(locale, r.createdAt)} — similarity {r.similarity?.toFixed(3) ?? '—'}</li>
         ))}
       </ul>
     </main>

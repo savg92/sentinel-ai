@@ -1,6 +1,6 @@
-# 12 - Dashboard Localization (EN + ES + DE, Proposed)
+# 12 - Dashboard Localization (EN + ES + DE, Implemented)
 
-_UI surfaces only, EN default with ES + DE additive initial set (per `ADR-011-i18n.md`). Proposed, not yet enforced — no strings move until the Milestone 1 implementation slice._
+_UI surfaces only, EN default with ES + DE additive set (per `ADR-011-i18n.md`). Implemented in `frontend/src/lib/i18n.ts` (detection + persistence), `format.ts` (EN-fallback `t()` plus locale-aware dates/numbers), `locales/{en,es,de}.ts`, and `LocaleProvider` with a persisted manual switch; every `app/` route renders through the dictionary._
 
 ## 1. Inventory method (proposed)
 
@@ -88,6 +88,12 @@ One row per string. Class values: nav, heading, label, action, status, error. Cu
 | 74 | `frontend/src/app/events/[id]/page.tsx:73` | "Bookmark recording" | action |
 | 75 | `frontend/src/components/ZoneEditor.tsx:54` | "Undo point" | action |
 | 76 | `frontend/src/components/ZoneEditor.tsx:55` | "Clear" | action |
+| 77 | `frontend/src/components/ZoneEditor.tsx:56` | "{n} point(s) — click to add, 3+ to close" | status |
+| 78 | `frontend/src/app/faces/[id]/page.tsx:48` | "Enrolled." / "Enroll failed ({status})." | status / error |
+| 79 | `frontend/src/app/channels/page.tsx:42` | "{channel} — {state} (threshold {threshold}, {cfg})" with "enabled"/"disabled", "configured"/"not configured" | status |
+| 80 | `frontend/src/app/events/[id]/page.tsx:42` | "Bookmarked — exempt from retention pruning." / "Bookmark failed ({status})." | status / error |
+| 81 | `frontend/src/app/events/[id]/page.tsx:60` | "{type} — dwell {dwell}s, {cross} crossings ({at})" | status |
+| 82 | `frontend/src/app/login/page.tsx` (MFA step) | Two-factor code prompt, 6-digit placeholder, verify action, mapped "Invalid credentials." | label / action / error |
 | — | `frontend/src/lib/api.ts` | surveyed: no UI strings (comments only) | — |
 | — | `frontend/src/lib/socket.ts` | surveyed: no UI strings (comments only) | — |
 

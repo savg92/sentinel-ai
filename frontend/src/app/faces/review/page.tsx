@@ -1,6 +1,8 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api } from '../../../lib/api';
+import { formatDate } from '../../../lib/format';
+import { LanguageSwitch, useLocale } from '../../../components/LocaleProvider';
 
 interface Unassigned {
   id: string;
@@ -16,6 +18,7 @@ interface Profile {
 export default function ReviewPage() {
   const [queue, setQueue] = useState<Unassigned[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
+  const { tr, locale } = useLocale();
 
   useEffect(() => {
     api('/faces/unassigned')
@@ -41,19 +44,20 @@ export default function ReviewPage() {
 
   return (
     <main>
-      <h1>Review queue (US-05)</h1>
-      {queue.length === 0 && <p>Nothing awaiting review.</p>}
+      <LanguageSwitch />
+      <h1>{tr('faces.reviewTitle')}</h1>
+      {queue.length === 0 && <p>{tr('faces.reviewEmpty')}</p>}
       <ul>
         {queue.map((r) => (
           <li key={r.id}>
-            {r.createdAt} — best similarity {r.similarity?.toFixed(3) ?? '—'}{' '}
+            {formatDate(locale, r.createdAt)} — best similarity {r.similarity?.toFixed(3) ?? '—'}{' '}
             <select defaultValue="" onChange={(e) => assign(r.id, e.target.value)}>
-              <option value="">Assign to…</option>
+              <option value="">{tr('faces.assignTo')}</option>
               {profiles.map((p) => (
                 <option key={p.id} value={p.id}>{p.name}</option>
               ))}
             </select>{' '}
-            <button onClick={() => reject(r.id)}>Reject</button>
+            <button onClick={() => reject(r.id)}>{tr('faces.reject')}</button>
           </li>
         ))}
       </ul>

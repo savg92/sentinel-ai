@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
+import { LanguageSwitch, useLocale } from '../../components/LocaleProvider';
 
 interface Camera {
   id: string;
@@ -13,6 +14,7 @@ export default function CamerasPage() {
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [name, setName] = useState('');
   const [rtspUrl, setRtspUrl] = useState('');
+  const { tr } = useLocale();
 
   useEffect(() => {
     api('/cameras')
@@ -34,7 +36,8 @@ export default function CamerasPage() {
 
   return (
     <main>
-      <h1>Cameras</h1>
+      <LanguageSwitch />
+      <h1>{tr('cameras.title')}</h1>
       <ul>
         {cameras.map((c) => (
           <li key={c.id}>
@@ -42,11 +45,11 @@ export default function CamerasPage() {
           </li>
         ))}
       </ul>
-      <h2>Add camera</h2>
+      <h2>{tr('cameras.addTitle')}</h2>
       <form onSubmit={add}>
-        <input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} required />
-        <input placeholder="rtsp://…" value={rtspUrl} onChange={(e) => setRtspUrl(e.target.value)} required />
-        <button type="submit">Add</button>
+        <input placeholder={tr('cameras.namePh')} value={name} onChange={(e) => setName(e.target.value)} required />
+        <input placeholder={tr('cameras.rtspPh')} value={rtspUrl} onChange={(e) => setRtspUrl(e.target.value)} required />
+        <button type="submit">{tr('cameras.add')}</button>
       </form>
     </main>
   );

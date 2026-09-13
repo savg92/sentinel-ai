@@ -1,6 +1,6 @@
 # ADR-010: Agent Interface — Spec a `sentinel` CLI plus a stdio MCP Tool Mirror
 
-- **Status**: Proposed (Milestone 4) — Status: Proposed (Milestone 4)
+- **Status**: Accepted
 - **Date**: 2026-09-11
 - **Deciders**: Solo Developer / Project Maintainer (per `00-project-charter.md` §10)
 

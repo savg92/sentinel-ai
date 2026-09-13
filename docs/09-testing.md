@@ -33,7 +33,7 @@ Read bottom-up: unit tests are the largest, fastest, most numerous layer; each l
 - **Scope**: Complete user journeys: camera onboarding, viewing low-latency streams, defining zones and rules, rule execution triggering a threat score and notification, receiving threat alerts, enrolling and reviewing (assign/reject) faces, recording playback for a given time range, storage estimation display.
 - **Framework**: Playwright / Cypress against local staging containers.
 - **Note**: E2E runs use the Mock face provider (`04-ai-design.md` §4, Development-tier only) so the suite can execute without ML dependencies or GPU access in CI.
-- **Locale matrix (proposed, see ADR-011)**: each dashboard flow runs once per EN/ES/DE locale, asserting no missing-key fallback leakage and no layout breakage, plus a manual native-speaker review per language.
+- **Locale matrix (see ADR-011)**: each dashboard flow runs once per EN/ES/DE locale, asserting no missing-key fallback leakage and no layout breakage, plus a manual native-speaker review per language.
 
 ### 2.4 AI Evaluation & Benchmarking
 - **Precision / Recall Metrics**:

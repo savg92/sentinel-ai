@@ -35,7 +35,7 @@ flowchart LR
 - [x] Outbound notification channels: Telegram, Email, Push — with per-camera/zone rate limiting (FR-NFS-03) and channel configuration/test-send endpoints.
 - [x] Storage estimation: per-camera disk usage/runway based on resolution, bitrate, and retention (FR-STORE-01).
 - [x] Automated event history retention and partitioning cleanup jobs, configurable per camera (FR-STORE-03).
-- [ ] Dashboard locale coverage EN/ES/DE per ADR-011 (proposed localization spec, see `12-localization.md`).
+- [x] Dashboard locale coverage EN/ES/DE per ADR-011 (localization spec + implementation, see `12-localization.md`).
 - _Status 2026-09-11: implemented (zones/rules/notifications/retention modules, BullMQ scoring chain with zone multipliers, dashboard pages). Live delivery verification pending a Docker host._
 
 ## Milestone 2: Advanced Behavioral Analytics

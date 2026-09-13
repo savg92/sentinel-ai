@@ -1,6 +1,6 @@
 # ADR-009: Shared-Schema Multitenancy with site_id + Row-Level Security
 
-- **Status**: Proposed (Milestone 4) — Status: Proposed (Milestone 4)
+- **Status**: Accepted
 - **Date**: 2026-09-11
 - **Deciders**: Solo Developer / Project Maintainer (per `00-project-charter.md` §10)
 

@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { ZoneEditor, type Point } from '../../components/ZoneEditor';
+import { LanguageSwitch, useLocale } from '../../components/LocaleProvider';
 
 interface Camera {
   id: string;
@@ -22,6 +23,7 @@ export default function ZonesPage() {
   const [name, setName] = useState('');
   const [multiplier, setMultiplier] = useState('1.0');
   const [polygon, setPolygon] = useState<Point[]>([]);
+  const { tr } = useLocale();
 
   useEffect(() => {
     api('/cameras')
@@ -64,7 +66,8 @@ export default function ZonesPage() {
 
   return (
     <main>
-      <h1>Zones (FR-RES-01)</h1>
+      <LanguageSwitch />
+      <h1>{tr('zones.title')}</h1>
       <label>
         Camera:{' '}
         <select value={cameraId} onChange={(e) => setCameraId(e.target.value)}>
@@ -77,16 +80,16 @@ export default function ZonesPage() {
         {zones.map((z) => (
           <li key={z.id}>
             {z.name} — ×{z.threatMultiplier} ({z.polygonCoords.length} pts){' '}
-            <button onClick={() => remove(z.id)}>Delete</button>
+            <button onClick={() => remove(z.id)}>{tr('zones.delete')}</button>
           </li>
         ))}
       </ul>
-      <h2>New zone — name it after the Frigate zone to link multipliers</h2>
+      <h2>{tr('zones.newTitle')}</h2>
       <form onSubmit={create}>
-        <input placeholder="Zone name (e.g. Front Porch)" value={name} onChange={(e) => setName(e.target.value)} required />
-        <input placeholder="Threat multiplier" value={multiplier} onChange={(e) => setMultiplier(e.target.value)} />
+        <input placeholder={tr('zones.namePh')} value={name} onChange={(e) => setName(e.target.value)} required />
+        <input placeholder={tr('zones.multPh')} value={multiplier} onChange={(e) => setMultiplier(e.target.value)} />
         <ZoneEditor value={polygon} onChange={setPolygon} />
-        <button type="submit" disabled={polygon.length < 3 || !name}>Create zone</button>
+        <button type="submit" disabled={polygon.length < 3 || !name}>{tr('zones.create')}</button>
       </form>
     </main>
   );
