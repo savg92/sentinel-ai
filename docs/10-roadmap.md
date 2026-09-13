@@ -57,7 +57,7 @@ flowchart LR
 - _Status 2026-09-11: implemented (Haar + 512-d descriptor local driver with vendored cascade, lazy InsightFace driver, pgvector HNSW cosine match, enrollment/review/history APIs + dashboard, matching benchmark at 99.5%). Verified by `scripts/verify-stack.sh`; hardware-in-loop validation is a deployment runbook step._
 
 ## Milestone 4: Enterprise & Platform Expansion
-- [x] Multi-site management on the single-host Compose topology (logical sites via `site_id`; multi-host Frigate fleets are an explicit non-goal, see `08-deployment.md` topology note).
+- [x] Multi-site management on the single-host Compose topology (logical sites via `site_id`; remote Frigate nodes bridged per `08-deployment.md` §3.1; multi-host full-Sentinel fleets are an explicit non-goal).
   - [x] Tenant roles landed (Owner/Site-Admin/Operator/Viewer) per `07-security.md` §2.4.
   - [x] View-area scoping (Site × Camera-Zone × Data-class) per `07-security.md` §2.5.
   - [x] RLS groundwork (sites/memberships/permissions + policies) per `05-data-model.md` §6.

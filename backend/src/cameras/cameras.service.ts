@@ -147,7 +147,7 @@ export class CamerasService {
       return created.id;
     }
     for (const c of this.memory.values()) if (c.frigateId === frigateId) return c.id;
-    const cam: Camera = { id: `cam_${Date.now()}`, name: frigateId, frigateId, rtspUrl: '', sourceType: 'auto', retentionDays: 90 };
+    const cam: Camera = { id: `cam_${Date.now()}_${this.memory.size}`, name: frigateId, frigateId, rtspUrl: '', sourceType: 'auto', retentionDays: 90 };
     this.memory.set(cam.id, cam);
     return cam.id;
   }

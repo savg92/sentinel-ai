@@ -1,0 +1,20 @@
+# Mosquitto bridge template: pull a remote Frigate node's bus into this host
+# (08-deployment.md §3.3). Copy the block per remote node, fill in
+# REMOTE_HOST/USER/PASSWORD, and mount it next to mosquitto.conf, e.g.:
+#   volumes:
+#     - ./config/mosquitto/bridge-garage.conf:/mosquitto/config/bridge-garage.conf:ro
+#
+# The bridge remaps the remote node's frigate/# tree under
+# frigate-remote/<node>/, which the ingest service subscribes with per-node
+# camera namespacing (duplicate camera names on different nodes never
+# collide). Credentials below are placeholders — real secrets live in
+# secrets/ (see scripts/generate-secrets.sh).
+
+# connection sentinel-remote-garage
+# address REMOTE_HOST:1883
+# remote_username REMOTE_MQTT_USER
+# remote_password REMOTE_MQTT_PASSWORD
+# topic frigate/# in 0 frigate/ frigate-remote/garage/
+# cleansession true
+# try_private false
+# bridge_protocol_version mqttv311

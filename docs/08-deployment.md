@@ -215,9 +215,9 @@ Per `07-security.md` §3, no credential is ever hardcoded in the compose file or
 
 Non-secret, environment-varying configuration (hostnames, ports, hardware profile override) belongs in a `.env` file at the repo root, not in secrets — see `.env.example` for the full list.
 
-### 3.1 Deployment topology (single host)
+### 3.1 Deployment topology (single host, remote Frigate nodes bridged)
 
-The supported topology is one host running the full Compose stack: every service on the internal Docker network, multi-tenancy expressed as logical sites (`site_id`), never as extra hosts. Multi-host Frigate fleets reporting to one store are an explicit non-goal — the single-host design is what keeps the system operable by one maintainer with no VPN, relay, or cross-host secret distribution.
+The supported topology is one host running the full Compose stack: every service on the internal Docker network, multi-tenancy expressed as logical sites (`site_id`), never as extra hosts. A remote Frigate NVR (garage, gatehouse) joins by bridging its broker into ours: copy `config/mosquitto/bridge.conf.template` per node so the remote `frigate/#` tree lands under `frigate-remote/<node>/`; the ingest service subscribes those topics and namespaces cameras as `<node>/<camera>`, so duplicate camera names on different nodes never collide. Multi-host full-Sentinel fleets (two backends sharing one store) are an explicit non-goal — the single-host design is what keeps the system operable by one maintainer with no VPN, relay, or cross-host secret distribution.
 
 ### 3.2 MQTT credentials and ACLs
 

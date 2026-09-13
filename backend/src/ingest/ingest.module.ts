@@ -44,7 +44,7 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
     this.client.on('connect', () => {
       this.log.log('mqtt connected');
       this.backoffMs = 1000;
-      this.client?.subscribe(['frigate/events', 'frigate/stats', 'sentinel/+/commands/face_reindex']);
+      this.client?.subscribe(['frigate/events', 'frigate/stats', 'frigate-remote/+/events', 'frigate-remote/+/stats', 'sentinel/+/commands/face_reindex']);
     });
     this.client.on('message', (topic, buf) => {
       void this.handle(topic, buf.toString());
@@ -59,6 +59,9 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
 
   async handle(topic: string, raw: string) {
     if (topic === 'frigate/stats') return { ephemeral: true }; // → Health service, never persisted.
+    const remoteStats = topic.match(/^frigate-remote\/([^/]+)\/stats$/);
+    if (remoteStats) return { ephemeral: true, node: remoteStats[1] };
+    const remote = topic.match(/^frigate-remote\/([^/]+)\/events$/);
     const cmdMatch = topic.match(/^sentinel\/([^/]+)\/commands\/face_reindex$/);
     if (cmdMatch) return this.handleReindex(raw, cmdMatch[1]);
     try {
@@ -73,12 +76,17 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
       if (!DURABLE.has(kind) && kind !== 'person') return { ephemeral: true, kind };
       const frigateId = after.id ?? msg.id ?? `evt_${Date.now()}`;
       const frigateCamera = after.camera ?? msg.camera ?? 'unknown';
+      // Remote Frigate nodes arrive via bridge on frigate-remote/<node>/events
+      // (08-deployment.md §3.3); namespacing the camera key keeps duplicate
+      // camera names on different nodes from colliding.
+      const node = remote?.[1];
+      const cameraKey = node ? `${node}/${frigateCamera}` : frigateCamera;
       const frigateZones = after.current_zones ?? after.entered_zones ?? msg.zones ?? [];
       const box = after.box ?? msg.box;
       const seen = await this.events.findByFrigateId(frigateId);
       if (seen) return { durable: true, event: seen, duplicate: true };
       // FR-EIS-03: persist BEFORE any downstream enqueue.
-      const cameraId = await this.cameras.findOrCreatePlaceholder(frigateCamera);
+      const cameraId = await this.cameras.findOrCreatePlaceholder(cameraKey);
       const persisted = await this.events.ingest({
         eventId: frigateId,
         cameraId,

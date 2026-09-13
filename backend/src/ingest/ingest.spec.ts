@@ -48,6 +48,26 @@ describe('IngestService classification (FR-EIS-02/03)', () => {
     expect(await ingest.handle('frigate/events', 'not-json{{{')).toEqual({ error: true });
   });
 
+  it('treats remote stats as ephemeral with node attribution', async () => {
+    const { ingest } = wire();
+    expect(await ingest.handle('frigate-remote/garage/events', 'not-json{{{')).toEqual({ error: true });
+    expect(await ingest.handle('frigate-remote/garage/stats', '{}')).toEqual({ ephemeral: true, node: 'garage' });
+  });
+
+  it('namespaces remote cameras per node to avoid collisions', async () => {
+    const { events, ingest } = wire();
+    const local = (await ingest.handle('frigate/events', JSON.stringify({ id: 'evt8', camera: 'porch', label: 'person', type: 'person' }))) as {
+      event: { cameraId: string };
+    };
+    const remote = (await ingest.handle('frigate-remote/garage/events', JSON.stringify({ id: 'evt9', camera: 'porch', label: 'person', type: 'person' }))) as {
+      durable: boolean;
+      event: { cameraId: string };
+    };
+    expect(remote.durable).toBe(true);
+    expect(remote.event.cameraId).not.toBe(local.event.cameraId);
+    expect(await events.get('evt9')).not.toBeNull();
+  });
+
   it('rejects reindex commands without a site_id', async () => {
     const { ingest } = wire();
     expect(await ingest.handle('sentinel/site-a/commands/face_reindex', '{}')).toEqual({ error: true, reason: 'missing site_id' });
