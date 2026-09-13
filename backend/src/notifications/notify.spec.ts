@@ -54,3 +54,15 @@ describe('M4 provider payload builders', () => {
     expect(webhookPayload(undefined, 'unknown', 'test').eventId).toBeNull();
   });
 });
+
+describe('PluginRegistry (ADR-012 config-time validation)', () => {
+  it('rejects unknown channels and incomplete configs', async () => {
+    const { PluginRegistry } = await import('../plugins/plugins.module');
+    const registry = new PluginRegistry();
+    registry.register({ name: 'email', requiredConfig: ['to'], sender: async () => undefined });
+    expect(() => registry.validate('sms', {})).toThrow('unknown channel');
+    expect(() => registry.validate('email', {})).toThrow('email requires config: to');
+    expect(() => registry.validate('email', { to: 'a@b.c' })).not.toThrow();
+    expect(registry.names()).toEqual(['email']);
+  });
+});

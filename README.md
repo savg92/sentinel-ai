@@ -81,6 +81,7 @@ All system documentation, architecture decision records, and specification manua
 - [ADR-009: Shared-Schema Multitenancy with site_id + Row-Level Security](./docs/adr/ADR-009-multitenancy.md)
 - [ADR-010: Agent Interface — Spec a `sentinel` CLI plus a stdio MCP Tool Mirror](./docs/adr/ADR-010-agent-interface.md)
 - [ADR-011: Dashboard UI Localization — EN Default with ES + DE Additive Set](./docs/adr/ADR-011-i18n.md)
+- [ADR-012: In-Process Channel Plugin SDK (No Dynamic Loading)](./docs/adr/ADR-012-plugins.md)
 
 > These are authored as a Milestone 0 deliverable (see `10-roadmap.md`) since they lock in decisions that are expensive to reverse later.
 

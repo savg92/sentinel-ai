@@ -91,6 +91,8 @@ Enforced by the global `TenantGuard` (see ADR-009). Every site-scoped request ca
 
 *Tenant scoping (enforced): all §1.7 routes require `X-Site-ID` membership; notification history resolves via parent camera's site (`403 site_forbidden` otherwise), while channel configs remain deployment-level and require the `channels.manage` capability.*
 
+*Plugin contract (enforced, ADR-012): every channel is a `ChannelPlugin` in the registry. `GET /notifications/channels` exposes each channel's `requiredConfig`; `PUT /notifications/channels/:channel` rejects unknown channels and missing keys at configure time instead of failing at send time.*
+
 ### 1.8 Role × endpoint matrix (enforced)
 
 Enforced by the global `TenantGuard` (see ADR-009; roles per `07-security.md` §2.4):

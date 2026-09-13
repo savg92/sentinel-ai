@@ -12,6 +12,8 @@ import type { Prisma } from '../db/db.module';
 import { DbModule } from '../db/db.module';
 import { readSecret } from '../common/secrets';
 import { publishSentinel } from '../common/mqtt-pub';
+import { PluginRegistry } from '../plugins/plugins.module';
+import { PluginsModule } from '../plugins/plugins.module';
 import { TenantModule, TenantService } from '../tenant/tenant.module';
 import { SiteId } from '../tenant/site-id';
 import { RequireCapability } from '../tenant/tenant.module';
@@ -70,6 +72,18 @@ export function shouldNotify(lastSentAtMs: number | null, lastScore: number, sco
   return score >= lastScore + 10;
 }
 
+/** Required config keys per channel (ADR-012): validated at configure time, never at send time. */
+export const REQUIRED_CONFIG: Record<string, string[]> = {
+  telegram: ['chatId'],
+  email: ['to'],
+  push: ['webhookUrl'],
+  sms: ['accountSid', 'to', 'from'],
+  discord: ['webhookUrl'],
+  slack: ['webhookUrl'],
+  mqtt: [],
+  webhook: [],
+};
+
 interface ChannelRow {
   channel: string;
   enabled: boolean;
@@ -87,8 +101,18 @@ export class NotificationsService {
     @Optional() @Inject(PRISMA) private readonly prisma: Prisma,
     private readonly events: EventsService,
     private readonly gateway: RealtimeGateway,
+    private readonly plugins: PluginRegistry,
     @Optional() private readonly tenants?: TenantService,
-  ) {}
+  ) {
+    for (const channel of CHANNELS) {
+      const name = channel as string;
+      this.plugins.register({
+        name,
+        requiredConfig: REQUIRED_CONFIG[name] ?? [],
+        sender: (config, text, job) => this.sendBuiltin(name, config, text, job),
+      });
+    }
+  }
 
   private async siteOf(cameraId: string): Promise<string | null> {
     try {
@@ -114,14 +138,24 @@ export class NotificationsService {
     const out = [];
     for (const channel of CHANNELS) {
       const c = await this.getChannel(channel);
-      out.push({ channel, enabled: c.enabled, threshold: c.threshold, configured: Object.keys(c.config).length > 0 });
+      out.push({
+        channel,
+        enabled: c.enabled,
+        threshold: c.threshold,
+        configured: Object.keys(c.config).length > 0,
+        requiredConfig: REQUIRED_CONFIG[channel] ?? [],
+      });
     }
     return out;
   }
 
   async configure(channel: string, dto: { enabled?: boolean; config?: Record<string, unknown>; threshold?: number }) {
-    if (!CHANNELS.includes(channel as Channel)) throw new Error(`unknown channel: ${channel}`);
+    const plugin = this.plugins.get(channel);
+    if (!plugin) throw new Error(`unknown channel: ${channel}`);
     if (this.prisma) {
+      const cur = await this.getChannel(channel);
+      const merged = { ...cur.config, ...(dto.config ?? {}) };
+      if (dto.enabled ?? cur.enabled) this.plugins.validate(channel, merged);
       await this.prisma.notificationChannel.upsert({
         where: { channel },
         update: {
@@ -133,9 +167,12 @@ export class NotificationsService {
       });
     } else {
       const cur = await this.getChannel(channel);
+      const merged = { ...cur.config, ...(dto.config ?? {}) };
+      const enabled = dto.enabled ?? cur.enabled;
+      if (enabled) this.plugins.validate(channel, merged);
       this.memoryChannels.set(channel, {
         channel,
-        enabled: dto.enabled ?? cur.enabled,
+        enabled,
         config: dto.config ?? cur.config,
         threshold: dto.threshold ?? cur.threshold,
       });
@@ -224,7 +261,14 @@ export class NotificationsService {
     if (status === 'sent') this.memoryLast.set(`${job.cameraId}:${channel}`, { at: Date.now(), score: job.score });
   }
 
-  private async send(channel: string, config: Record<string, unknown>, text: string, job?: NotifyJob): Promise<void> {
+  /** Registry-backed dispatch (ADR-012): every channel, built-in or future, sends through its plugin. */
+  async send(channel: string, config: Record<string, unknown>, text: string, job?: NotifyJob): Promise<void> {
+    const plugin = this.plugins.get(channel);
+    if (!plugin) throw new Error(`unknown channel: ${channel}`);
+    await plugin.sender(config, text, job);
+  }
+
+  private async sendBuiltin(channel: string, config: Record<string, unknown>, text: string, job?: NotifyJob): Promise<void> {
     if (channel === 'telegram') {
       const botToken = (config.botToken as string) || readSecret('TELEGRAM_BOT_TOKEN', '');
       const chatId = config.chatId as string;
@@ -390,7 +434,7 @@ export class NotificationsController {
 }
 
 @Module({
-  imports: [DbModule, EventsModule, RealtimeModule, TenantModule],
+  imports: [DbModule, EventsModule, RealtimeModule, TenantModule, PluginsModule],
   controllers: [NotificationsController],
   providers: [
     NotificationsService,

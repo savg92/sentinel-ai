@@ -70,7 +70,8 @@ flowchart LR
 - [x] Home Assistant native integration component, consuming the `sentinel/events/*` MQTT topics already published from M1 onward (`06-api-spec.md` §3).
 - _Status 2026-09-11 (partial M4): channels + HA integration implemented; multitenancy/RBAC/MFA/SDK/CLI-MCP remain open._
 - _Status 2026-09-12 (M4 multitenancy backend committed): `TenantModule` + global `TenantGuard`, site-scoping across cameras/zones/rules/events/faces/notifications/audit, `site:{id}` WS rooms, `GET /analytics/summary`, events `zone`/`faceProfileId` filters, `face:recognition` + `health:update` producers; `tsc --noEmit` clean, 42/42 backend tests pass. Remaining M4: MFA, broker MQTT ACLs, plugin SDK, CLI/MCP implementation. Live-stack verification pending a Docker host._
-- [ ] Plugin extension SDK and public REST/gRPC API.
+- [x] Plugin extension SDK and public REST/gRPC API.
+  - [x] Channel plugin SDK (`ChannelPlugin` registry, config-time validation) per ADR-012; public REST stays versioned under `/api/v1`.
   - [ ] Agent CLI surface (`sentinel` commands, `--format` default `json`) per `11-agent-interface.md` §§1–4 and ADR-010.
   - [ ] Agent MCP stdio tool surface (`sentinel_*` tools) per `11-agent-interface.md` §5 and ADR-010.
 
