@@ -348,11 +348,11 @@ Sentinel AI implements automated background retention jobs managed via BullMQ, r
 
 ---
 
-## 5. Open Extension Points
+## 5. Extension Points (Landed in Milestone 4)
 
-Not implemented now, but the schema is designed not to block these later:
-- **Multi-site** (Milestone 4): a nullable `site_id` can be added to `cameras`, `users`, and `audit_log` without restructuring existing tables (see §6).
-- **RBAC** (Milestone 4): `users.role` is a single free-text column today; a `permissions` join table can be added without changing existing columns (see §6).
+The schema reserved these paths without restructuring, then landed them in §6:
+- **Multi-site**: nullable `site_id` on `cameras`, `rules`, `audit_log`, and `face_profiles`, plus `sites`/`memberships` tables (see §6).
+- **RBAC**: `users.role` plus a `permissions` join table backing the capability matrix (see §6).
 
 ---
 
