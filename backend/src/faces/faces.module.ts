@@ -10,6 +10,7 @@ import { AuditModule } from '../audit/audit.module';
 import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
 import { DbModule } from '../db/db.module';
+import { readSecret } from '../common/secrets';
 import { publishSite } from '../common/mqtt-pub';
 import { RealtimeGateway } from '../realtime/realtime.module';
 import { RealtimeModule } from '../realtime/realtime.module';
@@ -88,7 +89,13 @@ export class FacesService {
     try {
       const form = new FormData();
       form.append('image', new Blob([new Uint8Array(image)], { type: 'image/jpeg' }), 'snapshot.jpg');
-      const res = await fetch(`${this.aiBase()}/faces/extract`, { method: 'POST', body: form, signal: ctl.signal });
+      const token = readSecret('AI_SERVICE_TOKEN', '');
+      const res = await fetch(`${this.aiBase()}/faces/extract`, {
+        method: 'POST',
+        body: form,
+        signal: ctl.signal,
+        ...(token ? { headers: { 'X-AI-Token': token } } : {}),
+      });
       if (!res.ok) throw new Error(`ai-service faces/extract → ${res.status}`);
       const body = (await res.json()) as { faces: ExtractedFace[] };
       return body.faces ?? [];

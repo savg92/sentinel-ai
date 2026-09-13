@@ -57,17 +57,19 @@ def test_store_observe_and_prune():
     assert store.analyze_event("missing") == ("normal", 1.0, 0, 0)
 
 
-def test_endpoint_wiring():
+def test_endpoint_wiring(monkeypatch):
     from fastapi.testclient import TestClient
     from main import app
+    monkeypatch.setenv("AI_SERVICE_TOKEN", "test-token")
     client = TestClient(app)
+    headers = {"X-AI-Token": "test-token"}
     box = [0.4, 0.4, 0.2, 0.2]
     now = time.time()
-    r = client.post("/behavior/analyze", json={"event_id": "evt-test", "box": box, "zone": "porch", "timestamp": now - 150, "object_type": "person"})
+    r = client.post("/behavior/analyze", json={"event_id": "evt-test", "box": box, "zone": "porch", "timestamp": now - 150, "object_type": "person"}, headers=headers)
     assert r.status_code == 200
-    r = client.post("/behavior/analyze", json={"event_id": "evt-test", "box": box, "zone": "porch", "timestamp": now, "object_type": "person"})
+    r = client.post("/behavior/analyze", json={"event_id": "evt-test", "box": box, "zone": "porch", "timestamp": now, "object_type": "person"}, headers=headers)
     body = r.json()
     assert body["behavior"] == "loitering" and body["behavior_multiplier"] == 1.4
     # Scoring accepts the behavior flag end to end.
-    s = client.post("/threat/score", json={"object_type": "person", "hour": 3, "zone_multiplier": 1.0, "behavior": "loitering", "identity_tier": "unknown"})
+    s = client.post("/threat/score", json={"object_type": "person", "hour": 3, "zone_multiplier": 1.0, "behavior": "loitering", "identity_tier": "unknown"}, headers=headers)
     assert s.json()["threatScore"] == pytest.approx(40 * 1.5 * 1.4, rel=1e-3)

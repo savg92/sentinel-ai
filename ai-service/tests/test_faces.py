@@ -58,11 +58,12 @@ def test_extract_endpoint_frigate_native_blank_image(monkeypatch):
     import main as main_module
 
     monkeypatch.setenv("FACE_PROVIDER", "frigate-native")
+    monkeypatch.setenv("AI_SERVICE_TOKEN", "test-token")
     importlib.reload(main_module)
     try:
         from fastapi.testclient import TestClient
         client = TestClient(main_module.app)
-        r = client.post("/faces/extract", files={"image": ("blank.png", blank_png(), "image/png")})
+        r = client.post("/faces/extract", files={"image": ("blank.png", blank_png(), "image/png")}, headers={"X-AI-Token": "test-token"})
         assert r.status_code == 200
         assert r.json()["provider"] == "frigate-native"
         assert r.json()["faces"] == []

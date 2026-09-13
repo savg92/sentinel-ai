@@ -105,6 +105,7 @@ services:
       TELEGRAM_BOT_TOKEN_FILE: /run/secrets/telegram_bot_token
       SMTP_CREDENTIALS_FILE: /run/secrets/smtp_credentials
       CHANNEL_CONFIG_KEY_FILE: /run/secrets/channel_config_key
+      AI_SERVICE_TOKEN_FILE: /run/secrets/ai_service_token
       HARDWARE_PROFILE: auto # auto | development | budget | recommended | performance — see FR-HOS-03
     secrets:
       - database_url
@@ -139,6 +140,9 @@ services:
     environment:
       MODEL_PATH: /models
       HARDWARE_PROFILE: auto
+      AI_SERVICE_TOKEN_FILE: /run/secrets/ai_service_token
+    secrets:
+      - ai_service_token
     volumes:
       - ai_models:/models
       - snapshot_data:/data/snapshots
@@ -190,3 +194,5 @@ secrets:
     file: ./secrets/smtp_credentials.txt
   channel_config_key:
     file: ./secrets/channel_config_key.txt
+  ai_service_token:
+    file: ./secrets/ai_service_token.txt

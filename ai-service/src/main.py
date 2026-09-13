@@ -1,12 +1,15 @@
 """FastAPI entry — behavior analysis (M2) + faces + scoring."""
 from __future__ import annotations
 
+import hmac
 import os
 import time
 from typing import List, Optional
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from starlette.middleware.base import BaseHTTPMiddleware
 
 from behavior import STORE
 from providers import provider_for_profile
@@ -15,6 +18,37 @@ from scoring import score_threat
 app = FastAPI(title="sentinel-ai-service", version="0.1.0")
 PROFILE = os.getenv("HARDWARE_PROFILE", "development")
 FACE_OVERRIDE = os.getenv("FACE_PROVIDER", "")
+
+
+def service_token() -> str:
+    """Read AI_SERVICE_TOKEN honoring Docker _FILE secrets like the backend."""
+    path = os.getenv("AI_SERVICE_TOKEN_FILE", "")
+    if path:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                return fh.read().strip()
+        except OSError:
+            return ""
+    return os.getenv("AI_SERVICE_TOKEN", "")
+
+
+class ServiceTokenMiddleware(BaseHTTPMiddleware):
+    """Shared-secret gate: only the backend may call inference routes.
+
+    The token travels as X-AI-Token; /health stays open so orchestrators and
+    the backend health check never need the secret. Constant-time compare.
+    """
+
+    async def dispatch(self, request: Request, call_next):
+        if request.url.path != "/health":
+            expected = service_token()
+            presented = request.headers.get("x-ai-token", "")
+            if not expected or not hmac.compare_digest(presented, expected):
+                return JSONResponse(status_code=401, content={"detail": "invalid service token"})
+        return await call_next(request)
+
+
+app.add_middleware(ServiceTokenMiddleware)
 
 
 @app.get("/health")

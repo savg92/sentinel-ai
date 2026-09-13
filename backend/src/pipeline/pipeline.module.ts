@@ -107,9 +107,10 @@ export class PipelineWorkerService implements OnModuleInit, OnModuleDestroy {
       const t = setTimeout(() => ctl.abort(), 10000);
       try {
         const post = async (path: string, payload: unknown) => {
+          const token = readSecret('AI_SERVICE_TOKEN', '');
           const res = await fetch(`${base}${path}`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...(token ? { 'X-AI-Token': token } : {}) },
             body: JSON.stringify(payload),
             signal: ctl.signal,
           });
