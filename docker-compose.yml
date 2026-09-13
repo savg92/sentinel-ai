@@ -59,6 +59,7 @@ services:
     container_name: sentinel_mosquitto
     volumes:
       - ./config/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf
+      - ./config/mosquitto/acl.conf:/mosquitto/config/acl.conf:ro
       - ./config/mosquitto/passwd:/mosquitto/config/mosquitto_passwd:ro
       - mosquitto_data:/mosquitto/data
     # Not published to the host: only Frigate and Sentinel services need it,

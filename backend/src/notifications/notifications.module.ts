@@ -12,6 +12,7 @@ import type { Prisma } from '../db/db.module';
 import { DbModule } from '../db/db.module';
 import { readSecret } from '../common/secrets';
 import { publishSentinel } from '../common/mqtt-pub';
+import { TenantModule, TenantService } from '../tenant/tenant.module';
 import { SiteId } from '../tenant/site-id';
 import { RequireCapability } from '../tenant/tenant.module';
 
@@ -86,7 +87,16 @@ export class NotificationsService {
     @Optional() @Inject(PRISMA) private readonly prisma: Prisma,
     private readonly events: EventsService,
     private readonly gateway: RealtimeGateway,
+    @Optional() private readonly tenants?: TenantService,
   ) {}
+
+  private async siteOf(cameraId: string): Promise<string | null> {
+    try {
+      return (await this.tenants?.siteForCamera(cameraId)) ?? null;
+    } catch {
+      return null;
+    }
+  }
 
   private async getChannel(channel: string): Promise<ChannelRow> {
     if (this.prisma) {
@@ -178,7 +188,8 @@ export class NotificationsService {
       try {
         await this.send(channel, c.config, this.format(job), job);
         await this.record(job, channel, 'sent');
-        publishSentinel('sentinel/events/notification_sent', { eventId: job.eventId, channel, status: 'sent' });
+        const siteId = await this.siteOf(job.cameraId);
+        publishSentinel('sentinel/events/notification_sent', { eventId: job.eventId, channel, status: 'sent', siteId });
         this.gateway.emitNotificationSent({ eventId: job.eventId, channel, status: 'sent' });
       } catch (err) {
         this.log.error(`${channel} send failed: ${(err as Error).message}`);
@@ -297,8 +308,10 @@ export class NotificationsService {
       // Fan out to local MQTT subscribers (automation hubs, HA) under a
       // per-camera topic. Delivery is broker-accepted; the bus is reliable LAN.
       const cameraId = job?.cameraId ?? 'unknown';
+      const siteId = job ? await this.siteOf(cameraId) : null;
       publishSentinel(mqttAlertTopic(job, cameraId, config.topic as string | undefined), {
         ...webhookPayload(job, cameraId, text),
+        siteId,
         at: new Date().toISOString(),
       });
       return;
@@ -377,7 +390,7 @@ export class NotificationsController {
 }
 
 @Module({
-  imports: [DbModule, EventsModule, RealtimeModule],
+  imports: [DbModule, EventsModule, RealtimeModule, TenantModule],
   controllers: [NotificationsController],
   providers: [
     NotificationsService,

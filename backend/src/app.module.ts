@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
+import { AnalyticsModule } from './analytics/analytics.module';
 import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './auth/jwt.guard';
 import { CamerasModule } from './cameras/cameras.module';
@@ -23,6 +24,7 @@ import { AuditModule } from './audit/audit.module';
   imports: [
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }]),
     DbModule,
+    AnalyticsModule,
     AuthModule,
     CamerasModule,
     EventsModule,

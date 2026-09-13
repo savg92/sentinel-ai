@@ -4,7 +4,6 @@ import { JwtService } from '@nestjs/jwt';
 import { IsOptional, IsString } from 'class-validator';
 import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
-import { AuthModule } from '../auth/auth.module';
 import { DbModule } from '../db/db.module';
 import { IS_PUBLIC_KEY } from '../auth/jwt.guard';
 
@@ -171,5 +170,5 @@ export class SitesController {
   }
 }
 
-@Module({ imports: [DbModule, AuthModule], controllers: [SitesController], providers: [TenantService, TenantGuard], exports: [TenantService, TenantGuard] })
+@Module({ imports: [DbModule], controllers: [SitesController], providers: [TenantService, TenantGuard], exports: [TenantService, TenantGuard] })
 export class TenantModule {}

@@ -2,6 +2,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { BehaviorLog as BehaviorRow, PersistedEvent as EventRow } from '@prisma/client';
 import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
+import { publishSentinel } from '../common/mqtt-pub';
 import { siteForbidden } from '../tenant/tenant.module';
 
 export interface SentinelEvent {
@@ -44,6 +45,8 @@ const toBehavior = (b: BehaviorRow): BehaviorEntry => ({
 
 export interface EventFilters {
   camera?: string;
+  zone?: string;
+  faceProfileId?: string;
   threatScoreMin?: number;
   from?: string;
   to?: string;
@@ -98,10 +101,30 @@ export class EventsService {
       cameraIds = cams.map((c) => c.id);
       if (filters.camera && !cameraIds.includes(filters.camera)) return [];
     }
+    if (filters.zone) {
+      const zone = await this.prisma.zone.findUnique({ where: { id: filters.zone } });
+      if (!zone) return [];
+      if (filters.siteId) await this.checkSite({ cameraId: zone.cameraId } as SentinelEvent, filters.siteId);
+      const inSite = !cameraIds || cameraIds.includes(zone.cameraId);
+      if (!inSite) return [];
+      if (filters.camera && filters.camera !== zone.cameraId) return [];
+      cameraIds = [zone.cameraId];
+    }
+    let eventIds: string[] | undefined;
+    if (filters.faceProfileId) {
+      const recs = await this.prisma.faceRecognition.findMany({
+        where: { profileId: filters.faceProfileId },
+        select: { eventId: true },
+        take: 500,
+      });
+      eventIds = [...new Set(recs.map((r) => r.eventId))];
+      if (eventIds.length === 0) return [];
+    }
     const rows = await this.prisma.persistedEvent.findMany({
       where: {
         ...(filters.camera ? { cameraId: filters.camera } : {}),
         ...(cameraIds && !filters.camera ? { cameraId: { in: cameraIds } } : {}),
+        ...(eventIds ? { OR: [{ id: { in: eventIds } }, { frigateEventId: { in: eventIds } }] } : {}),
         ...(filters.threatScoreMin ? { threatScore: { gte: filters.threatScoreMin } } : {}),
         ...(filters.from || filters.to
           ? { startTime: { ...(filters.from ? { gte: new Date(filters.from) } : {}), ...(filters.to ? { lte: new Date(filters.to) } : {}) } }
@@ -170,6 +193,12 @@ export class EventsService {
           note: note ?? null,
         },
       });
+      let site = siteId ?? null;
+      if (!site && evt && this.prisma) {
+        const cam = await this.prisma.camera.findUnique({ where: { id: evt.cameraId }, select: { siteId: true } });
+        site = cam?.siteId ?? null;
+      }
+      publishSentinel('sentinel/recordings/bookmarked', { eventId: id, cameraId: evt?.cameraId ?? null, siteId: site, note: note ?? null });
     } else {
       this.memoryBookmarks.set(id, { eventId: id, note });
     }

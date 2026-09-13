@@ -14,11 +14,13 @@ export class EventsController {
   list(
     @SiteId() siteId: string,
     @Query('camera') camera?: string,
+    @Query('zone') zone?: string,
+    @Query('faceProfileId') faceProfileId?: string,
     @Query('threatScoreMin') threatScoreMin?: string,
     @Query('dateFrom') from?: string,
     @Query('dateTo') to?: string,
   ) {
-    return this.events.list({ camera, threatScoreMin: threatScoreMin ? Number(threatScoreMin) : undefined, from, to, siteId });
+    return this.events.list({ camera, zone, faceProfileId, threatScoreMin: threatScoreMin ? Number(threatScoreMin) : undefined, from, to, siteId });
   }
 
   @Get(':id')

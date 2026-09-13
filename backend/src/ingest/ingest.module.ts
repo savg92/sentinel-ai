@@ -5,6 +5,8 @@ import { CamerasService } from '../cameras/cameras.service';
 import { CamerasModule } from '../cameras/cameras.module';
 import { EventsModule } from '../events/events.module';
 import { EventsService } from '../events/events.service';
+import { FacesModule } from '../faces/faces.module';
+import { FacesService } from '../faces/faces.module';
 import { PIPELINE_QUEUE, PipelineModule, ScoreJob } from '../pipeline/pipeline.module';
 import { readSecret } from '../common/secrets';
 
@@ -20,8 +22,14 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly events: EventsService,
     private readonly cameras: CamerasService,
+    private readonly faces: FacesService,
     @Optional() @Inject(PIPELINE_QUEUE) private readonly queue: Queue<ScoreJob> | null,
   ) {}
+
+  /** Single-site pin for command handling; unset handles every site (06-api-spec §3). */
+  private commandSite(): string | null {
+    return process.env.SENTINEL_SITE_ID ?? null;
+  }
 
   onModuleInit() {
     if (process.env.SKIP_MQTT === '1') return; // tests / offline scaffold
@@ -36,7 +44,7 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
     this.client.on('connect', () => {
       this.log.log('mqtt connected');
       this.backoffMs = 1000;
-      this.client?.subscribe(['frigate/events', 'frigate/stats']);
+      this.client?.subscribe(['frigate/events', 'frigate/stats', 'sentinel/commands/face_reindex']);
     });
     this.client.on('message', (topic, buf) => {
       void this.handle(topic, buf.toString());
@@ -51,6 +59,7 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
 
   async handle(topic: string, raw: string) {
     if (topic === 'frigate/stats') return { ephemeral: true }; // → Health service, never persisted.
+    if (topic === 'sentinel/commands/face_reindex') return this.handleReindex(raw);
     try {
       const msg = JSON.parse(raw) as {
         id?: string; camera?: string; label?: string; type?: string; zones?: string[]; box?: [number, number, number, number];
@@ -98,7 +107,19 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
       return { error: true };
     }
   }
+  private async handleReindex(raw: string) {
+    try {
+      const cmd = JSON.parse(raw) as { site_id?: string };
+      if (!cmd.site_id) return { error: true, reason: 'missing site_id' };
+      const pinned = this.commandSite();
+      if (pinned && pinned !== cmd.site_id) return { skipped: true, reason: 'site pin mismatch' };
+      return await this.faces.reindexSite(cmd.site_id);
+    } catch (err) {
+      this.log.error(`reindex command failed: ${(err as Error).message}`);
+      return { error: true };
+    }
+  }
 }
 
-@Module({ imports: [EventsModule, CamerasModule, PipelineModule], providers: [IngestService], exports: [IngestService] })
+@Module({ imports: [EventsModule, CamerasModule, PipelineModule, FacesModule], providers: [IngestService], exports: [IngestService] })
 export class IngestModule {}

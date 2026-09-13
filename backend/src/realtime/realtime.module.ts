@@ -6,6 +6,7 @@ import Redis from 'ioredis';
 import type { Server, Socket } from 'socket.io';
 import { AuthModule } from '../auth/auth.module';
 import { readSecret } from '../common/secrets';
+import { HealthModule, HealthService } from '../health/health.module';
 import { TenantModule, TenantService } from '../tenant/tenant.module';
 import * as fs from 'fs';
 
@@ -29,6 +30,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayInit {
   constructor(
     private readonly jwt: JwtService,
     private readonly tenants: TenantService,
+    private readonly health: HealthService,
   ) {}
 
   afterInit(server: Server) {
@@ -66,6 +68,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayInit {
       const role = (await this.tenants.roleFor(sub, auth.siteId).catch(() => null)) ?? (await this.tenants.bootstrapRole(sub, auth.siteId).catch(() => null));
       if (role) void client.join(`site:${auth.siteId}`);
     }
+    client.emit('health:update', this.health.status());
   }
 
   private toSite(payload: unknown): void {
@@ -102,5 +105,5 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayInit {
   emitHealthUpdate(payload: unknown) { this.server?.emit('health:update', payload); }
 }
 
-@Module({ imports: [AuthModule, TenantModule], providers: [RealtimeGateway], exports: [RealtimeGateway] })
+@Module({ imports: [AuthModule, TenantModule, HealthModule], providers: [RealtimeGateway], exports: [RealtimeGateway] })
 export class RealtimeModule {}

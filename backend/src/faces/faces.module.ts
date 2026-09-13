@@ -3,13 +3,16 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { UseInterceptors, UploadedFile, Inject, Optional } from '@nestjs/common';
 import { IsOptional, IsString } from 'class-validator';
 import { randomUUID } from 'crypto';
-import { mkdir, unlink, writeFile } from 'fs/promises';
+import { mkdir, readFile, unlink, writeFile } from 'fs/promises';
 import * as path from 'path';
 import { AuditService } from '../audit/audit.module';
 import { AuditModule } from '../audit/audit.module';
 import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
 import { DbModule } from '../db/db.module';
+import { publishSentinel } from '../common/mqtt-pub';
+import { RealtimeGateway } from '../realtime/realtime.module';
+import { RealtimeModule } from '../realtime/realtime.module';
 import { SiteId } from '../tenant/site-id';
 import { RequireCapability, siteForbidden } from '../tenant/tenant.module';
 
@@ -38,7 +41,37 @@ const SNAPSHOT_DIR = process.env.SNAPSHOT_DIR ?? '/data/snapshots';
 export class FacesService {
   private readonly log = new Logger(FacesService.name);
 
-  constructor(@Optional() @Inject(PRISMA) private readonly prisma: Prisma) {}
+  constructor(
+    @Optional() @Inject(PRISMA) private readonly prisma: Prisma,
+    @Optional() private readonly gateway?: RealtimeGateway,
+  ) {}
+
+  private async emitRecognition(row: { id: string; eventId: string; profileId: string | null; similarity: number | null; status: string }) {
+    try {
+      let cameraId: string | undefined;
+      let siteId: string | null = null;
+      if (this.prisma) {
+        const evt = await this.prisma.persistedEvent.findFirst({
+          where: { OR: [{ id: row.eventId }, { frigateEventId: row.eventId }] },
+          select: { cameraId: true },
+        });
+        cameraId = evt?.cameraId;
+        if (row.profileId) {
+          const profile = await this.prisma.faceProfile.findUnique({ where: { id: row.profileId }, select: { siteId: true } });
+          siteId = profile?.siteId ?? null;
+        }
+        if (!siteId && cameraId) {
+          const cam = await this.prisma.camera.findUnique({ where: { id: cameraId }, select: { siteId: true } });
+          siteId = cam?.siteId ?? null;
+        }
+      }
+      const payload = { recognitionId: row.id, ...row, ...(cameraId ? { cameraId } : {}), siteId };
+      this.gateway?.emitFaceRecognition(payload);
+      publishSentinel('sentinel/events/face_recognized', payload);
+    } catch (err) {
+      this.log.debug(`face:recognition emit skipped: ${(err as Error).message}`);
+    }
+  }
 
   private requireDb() {
     if (!this.prisma) throw new ServiceUnavailableException('face service requires Postgres + pgvector (degraded mode)');
@@ -155,6 +188,22 @@ export class FacesService {
     return rows.filter((r) => eventKeys.has(r.eventId));
   }
 
+  /** pgvector HNSW cosine match shared by live recognition and site reindex. */
+  private async matchBest(embedding: number[]): Promise<{ profile_id: string; similarity: number } | null> {
+    const prisma = this.requireDb();
+    try {
+      const rows = await prisma.$queryRaw<Array<{ profile_id: string; similarity: number }>>`
+        SELECT profile_id, 1 - (embedding <=> ${this.vecLiteral(embedding)}::vector) AS similarity
+        FROM face_embeddings
+        ORDER BY embedding <=> ${this.vecLiteral(embedding)}::vector
+        LIMIT 1`;
+      return rows[0] ?? null;
+    } catch (err) {
+      this.log.error(`pgvector match failed: ${(err as Error).message}`);
+      return null;
+    }
+  }
+
   /** Identify a snapshot: extract → pgvector HNSW cosine match (FR-FRS-04) → auto-assign or queue. */
   async recognize(eventId: string | undefined, image: Buffer) {
     const prisma = this.requireDb();
@@ -164,29 +213,54 @@ export class FacesService {
     const snapshotPath = await this.saveSnapshot(image);
     const eid = eventId ?? randomUUID();
 
-    let match: { profile_id: string; similarity: number } | null = null;
-    try {
-      const rows = await prisma.$queryRaw<Array<{ profile_id: string; similarity: number }>>`
-        SELECT profile_id, 1 - (embedding <=> ${this.vecLiteral(best.embedding)}::vector) AS similarity
-        FROM face_embeddings
-        ORDER BY embedding <=> ${this.vecLiteral(best.embedding)}::vector
-        LIMIT 1`;
-      if (rows.length > 0) match = rows[0];
-    } catch (err) {
-      this.log.error(`pgvector match failed: ${(err as Error).message}`);
-    }
+    const match = await this.matchBest(best.embedding);
 
     if (match && match.similarity >= MATCH_THRESHOLD) {
       const row = await prisma.faceRecognition.create({
         data: { eventId: eid, profileId: match.profile_id, similarity: match.similarity, snapshotPath },
       });
       await this.updateVisitorHistory(match.profile_id);
+      void this.emitRecognition({ id: row.id, eventId: eid, profileId: match.profile_id, similarity: match.similarity, status: 'assigned' });
       return { status: 'assigned', recognitionId: row.id, profileId: match.profile_id, similarity: match.similarity };
     }
     const row = await prisma.faceRecognition.create({
       data: { eventId: eid, profileId: null, similarity: match?.similarity ?? null, snapshotPath },
     });
+    void this.emitRecognition({ id: row.id, eventId: eid, profileId: null, similarity: match?.similarity ?? null, status: 'unassigned' });
     return { status: 'unassigned', recognitionId: row.id, profileId: null, similarity: match?.similarity ?? null };
+  }
+
+  /** Re-run matching for a site's unassigned queue (sentinel/commands/face_reindex). */
+  async reindexSite(siteId: string): Promise<{ siteId: string; examined: number; assigned: number }> {
+    const prisma = this.requireDb();
+    const queue = await this.unassigned(siteId);
+    let assigned = 0;
+    for (const rec of queue) {
+      if (!rec.snapshotPath) continue;
+      let image: Buffer;
+      try {
+        image = await readFile(rec.snapshotPath);
+      } catch {
+        continue;
+      }
+      let faces: ExtractedFace[];
+      try {
+        faces = await this.extract(image);
+      } catch {
+        continue;
+      }
+      const best = faces.sort((a, b) => b.qualityScore - a.qualityScore)[0];
+      if (!best) continue;
+      const match = await this.matchBest(best.embedding);
+      if (match && match.similarity >= MATCH_THRESHOLD) {
+        await prisma.faceRecognition.update({ where: { id: rec.id }, data: { profileId: match.profile_id, similarity: match.similarity } }).catch(() => null);
+        await this.updateVisitorHistory(match.profile_id);
+        assigned += 1;
+      } else {
+        await prisma.faceRecognition.update({ where: { id: rec.id }, data: { similarity: match?.similarity ?? null } }).catch(() => null);
+      }
+    }
+    return { siteId, examined: queue.length, assigned };
   }
 
   async assign(recognitionId: string, profileId: string, siteId?: string) {
@@ -195,6 +269,7 @@ export class FacesService {
     try {
       const row = await prisma.faceRecognition.update({ where: { id: recognitionId }, data: { profileId } });
       await this.updateVisitorHistory(profileId);
+      void this.emitRecognition({ id: row.id, eventId: row.eventId, profileId, similarity: row.similarity, status: 'assigned' });
       return row;
     } catch {
       return null;
@@ -316,7 +391,17 @@ export class FacesController {
     this.audit.record('face.reject', 'face_recognition', undefined, siteId);
     return res;
   }
+
+  @Post('reindex')
+  @RequireCapability('faces.manage')
+  async reindex(@SiteId() siteId: string) {
+    const cmd = { site_id: siteId, at: new Date().toISOString() };
+    this.audit.record('face.reindex', 'face_recognition', undefined, siteId);
+    if (process.env.SKIP_MQTT === '1') return { ...await this.faces.reindexSite(siteId), via: 'inline' };
+    publishSentinel('sentinel/commands/face_reindex', cmd);
+    return { siteId, via: 'mqtt', published: true };
+  }
 }
 
-@Module({ imports: [DbModule, AuditModule], controllers: [FacesController], providers: [FacesService], exports: [FacesService] })
+@Module({ imports: [DbModule, AuditModule, RealtimeModule], controllers: [FacesController], providers: [FacesService], exports: [FacesService] })
 export class FacesModule {}

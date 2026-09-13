@@ -1,11 +1,12 @@
 import { CamerasService } from '../cameras/cameras.service';
 import { EventsService } from '../events/events.service';
+import { FacesService } from '../faces/faces.module';
 import { IngestService } from './ingest.module';
 
-const wire = () => {
+const wire = (faces?: FacesService) => {
   const events = new EventsService(null);
   const cameras = new CamerasService(null);
-  const ingest = new IngestService(events, cameras, null);
+  const ingest = new IngestService(events, cameras, faces ?? new FacesService(null), null);
   return { events, ingest };
 };
 
@@ -45,5 +46,39 @@ describe('IngestService classification (FR-EIS-02/03)', () => {
   it('rejects malformed payloads without crashing', async () => {
     const { ingest } = wire();
     expect(await ingest.handle('frigate/events', 'not-json{{{')).toEqual({ error: true });
+  });
+
+  it('rejects reindex commands without a site_id', async () => {
+    const { ingest } = wire();
+    expect(await ingest.handle('sentinel/commands/face_reindex', '{}')).toEqual({ error: true, reason: 'missing site_id' });
+  });
+
+  it('skips reindex commands pinned to another site', async () => {
+    process.env.SENTINEL_SITE_ID = 'site-a';
+    try {
+      const { ingest } = wire();
+      expect(await ingest.handle('sentinel/commands/face_reindex', JSON.stringify({ site_id: 'site-b' }))).toEqual({
+        skipped: true,
+        reason: 'site pin mismatch',
+      });
+    } finally {
+      delete process.env.SENTINEL_SITE_ID;
+    }
+  });
+
+  it('runs reindex for the pinned site', async () => {
+    process.env.SENTINEL_SITE_ID = 'site-a';
+    try {
+      const faces = new FacesService(null);
+      faces.reindexSite = async (siteId: string) => ({ siteId, examined: 2, assigned: 1 });
+      const { ingest } = wire(faces);
+      expect(await ingest.handle('sentinel/commands/face_reindex', JSON.stringify({ site_id: 'site-a' }))).toEqual({
+        siteId: 'site-a',
+        examined: 2,
+        assigned: 1,
+      });
+    } finally {
+      delete process.env.SENTINEL_SITE_ID;
+    }
   });
 });

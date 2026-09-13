@@ -11,6 +11,7 @@ import { RulesService } from '../rules/rules.module';
 import { ruleMatches } from '../rules/rule-eval';
 import { NotificationsModule, NOTIFY_QUEUE, NotifyJob } from '../notifications/notifications.module';
 import { NotificationsService } from '../notifications/notifications.module';
+import { TenantModule, TenantService } from '../tenant/tenant.module';
 import { readSecret } from '../common/secrets';
 import { publishSentinel } from '../common/mqtt-pub';
 
@@ -51,8 +52,17 @@ export class PipelineWorkerService implements OnModuleInit, OnModuleDestroy {
     private readonly zones: ZonesService,
     private readonly rules: RulesService,
     private readonly notifications: NotificationsService,
+    private readonly tenants: TenantService,
     @Optional() @Inject(NOTIFY_QUEUE) private readonly notifyQueue: Queue<NotifyJob> | null,
   ) {}
+
+  private async siteOf(cameraId: string): Promise<string | null> {
+    try {
+      return await this.tenants.siteForCamera(cameraId);
+    } catch {
+      return null;
+    }
+  }
 
   onModuleInit() {
     if (process.env.SKIP_REDIS === '1') {
@@ -134,6 +144,7 @@ export class PipelineWorkerService implements OnModuleInit, OnModuleDestroy {
         publishSentinel('sentinel/events/processed', {
           eventId: updated.eventId,
           cameraId: updated.cameraId,
+          siteId: await this.siteOf(updated.cameraId),
           objectType: updated.objectType,
           threatScore: updated.threatScore,
           startTime: updated.startTime,
@@ -147,7 +158,7 @@ export class PipelineWorkerService implements OnModuleInit, OnModuleDestroy {
         );
         for (const rule of matched) {
           await this.rules.recordMatch(updated.eventId, rule.id).catch((err: Error) => this.log.error(`rule match persist: ${err.message}`));
-          publishSentinel('sentinel/events/rule_matched', { eventId: updated.eventId, ruleId: rule.id, threatScore: updated.threatScore });
+          publishSentinel('sentinel/events/rule_matched', { eventId: updated.eventId, ruleId: rule.id, threatScore: updated.threatScore, siteId: await this.siteOf(updated.cameraId) });
         }
         const reasons = [
           ...matched.map((r) => `Rule matched: ${r.name}`),
@@ -197,7 +208,7 @@ export class PipelineWorkerService implements OnModuleInit, OnModuleDestroy {
 }
 
 @Module({
-  imports: [EventsModule, RealtimeModule, ZonesModule, RulesModule, NotificationsModule],
+  imports: [EventsModule, RealtimeModule, ZonesModule, RulesModule, NotificationsModule, TenantModule],
   providers: [
     {
       provide: PIPELINE_QUEUE,
