@@ -40,7 +40,8 @@ All user passwords are hashed using Argon2id prior to storage in PostgreSQL (`us
 
 ### 2.2 Token Management
 - **Access Tokens**: Short-lived JWT (15-minute expiration), signed with **RS256** using a locally-generated asymmetric key pair (private key never leaves the backend container; rotating the key pair invalidates all outstanding tokens).
-- **Refresh Tokens**: Long-lived tokens (7 days) stored as `HttpOnly`, `SameSite=Strict` secure cookies to prevent XSS exfiltration. Issued/exchanged via `/auth/refresh`; revoked via `/auth/logout` (`06-api-spec.md` §1.1).
+- **Refresh Tokens**: 7-day tokens stored as `HttpOnly`, `SameSite=Strict` secure cookies to prevent XSS exfiltration. Issued/exchanged via `/auth/refresh`; revoked via `/auth/logout` (`06-api-spec.md` §1.1). Each refresh maps to one `refresh_sessions` row: every use rotates (parent revoked, child minted), re-presenting a rotated token revokes the whole family as theft response, and password changes revoke all sessions.
+- **Password Rotation**: `POST /auth/password {current, next}` (next ≥ 12 chars) verifies the current secret, re-hashes with Argon2id, and revokes every refresh session — the user re-authenticates everywhere.
 - **WebSocket Authentication**: The Socket.io handshake requires a valid access token (passed as a handshake auth parameter, not a query string, to avoid leaking it into server logs); connections without a valid token are rejected before joining any room.
 
 ### 2.3 Authorization Model

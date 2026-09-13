@@ -49,6 +49,18 @@ model User {
   @@map("users")
 }
 
+// M4 refresh rotation with reuse detection (07-security.md §2.2): each
+// refresh token maps to exactly one row; rotation revokes the parent.
+model RefreshSession {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  @@map("refresh_sessions")
+}
+
 model AuditEntry {
   id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   userId     String?  @map("user_id") @db.Uuid

@@ -12,8 +12,9 @@ Enforced by the global `TenantGuard` (see ADR-009). Every site-scoped request ca
 | Method | Endpoint | Description | Auth Required |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/auth/login` | Authenticate user, return JWT access token & HTTP-only refresh cookie | No |
-| `POST` | `/auth/refresh` | Exchange refresh token for a new short-lived access token | No |
-| `POST` | `/auth/logout` | Invalidate the current refresh token | Yes |
+| `POST` | `/auth/refresh` | Rotate the refresh cookie (parent revoked, child minted; reuse revokes the family) and return a new access token | No |
+| `POST` | `/auth/logout` | Revoke the current refresh session and clear the cookie | No |
+| `POST` | `/auth/password` | Rotate the password (current verified, Argon2id re-hash, all sessions revoked) | Yes |
 | `POST` | `/auth/mfa/setup` | Start TOTP enrollment, return secret + `otpauth://` URL (`07-security.md` §2.6) | Yes |
 | `POST` | `/auth/mfa/enable` | Verify a TOTP code and enforce MFA for the user | Yes |
 | `POST` | `/auth/mfa/disable` | Verify a TOTP code and clear MFA enrollment | Yes |

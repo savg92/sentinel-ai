@@ -138,7 +138,54 @@ export class AuthService {
   }
 
   signRefresh(sub: string): string {
-    // 7-day refresh; stored as HttpOnly SameSite=Strict cookie (07-security.md §2.2).
+    // Legacy single-shot form kept for callers without a session store.
     return this.jwt.sign({ sub, typ: 'refresh' }, { expiresIn: '7d', algorithm: 'RS256' });
+  }
+
+  /** Mint a tracked refresh session (rotation family of one). */
+  async issueRefresh(userId: string): Promise<string> {
+    if (!this.prisma) return this.signRefresh(userId);
+    const session = await this.prisma.refreshSession.create({
+      data: { userId, expiresAt: new Date(Date.now() + 7 * 86400_000) },
+    });
+    return this.jwt.sign({ sub: userId, typ: 'refresh', jti: session.id }, { expiresIn: '7d', algorithm: 'RS256' });
+  }
+
+  /**
+   * Rotate a refresh token: the presented session is revoked and a fresh one
+   * minted. Re-presenting an already-rotated session means theft — the whole
+   * family (all user sessions) is revoked and the call fails closed.
+   */
+  async rotateRefresh(jti: string | undefined, sub: string): Promise<string> {
+    if (!this.prisma || !jti) return this.signRefresh(sub);
+    const session = await this.prisma.refreshSession.findUnique({ where: { id: jti } });
+    if (!session || session.userId !== sub || session.expiresAt.getTime() < Date.now()) {
+      throw new UnauthorizedException('invalid refresh token');
+    }
+    if (session.revokedAt) {
+      await this.prisma.refreshSession.updateMany({ where: { userId: sub, revokedAt: null }, data: { revokedAt: new Date() } });
+      throw new UnauthorizedException('invalid refresh token');
+    }
+    await this.prisma.refreshSession.update({ where: { id: jti }, data: { revokedAt: new Date() } });
+    return this.issueRefresh(sub);
+  }
+
+  async revokeRefresh(jti: string | undefined, sub: string): Promise<void> {
+    if (!this.prisma || !jti) return;
+    await this.prisma.refreshSession.updateMany({ where: { id: jti, userId: sub, revokedAt: null }, data: { revokedAt: new Date() } });
+  }
+
+  async revokeAllSessions(userId: string): Promise<void> {
+    if (!this.prisma) return;
+    await this.prisma.refreshSession.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
+  }
+
+  /** Password rotation: verifies the current secret, hashes the next, revokes every session. */
+  async changePassword(userId: string, current: string, next: string): Promise<void> {
+    if (!this.prisma) throw new UnauthorizedException('password change requires Postgres');
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || !(await this.verify(user.passwordHash, current))) throw new UnauthorizedException('invalid credentials');
+    await this.prisma.user.update({ where: { id: userId }, data: { passwordHash: await this.hash(next) } });
+    await this.revokeAllSessions(userId);
   }
 }

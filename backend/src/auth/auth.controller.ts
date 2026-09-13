@@ -21,6 +21,11 @@ class MfaVerifyDto {
   @IsString() code!: string;
 }
 
+class PasswordDto {
+  @IsString() @MinLength(8) current!: string;
+  @IsString() @MinLength(12) next!: string;
+}
+
 const REFRESH_COOKIE = 'sentinel_refresh';
 
 @Controller('auth')
@@ -43,7 +48,7 @@ export class AuthController {
       this.audit.record('login.success', 'user', user.id);
       void req;
       if (user.mfaEnabled) return { mfaRequired: true, mfaToken: this.auth.signMfa(user.id) };
-      res.cookie(REFRESH_COOKIE, this.auth.signRefresh(user.id), {
+      res.cookie(REFRESH_COOKIE, await this.auth.issueRefresh(user.id), {
         httpOnly: true,
         sameSite: 'strict',
         secure: true,
@@ -68,7 +73,7 @@ export class AuthController {
       const ok = await this.auth.verifyMfa(payload.sub, dto.code);
       if (!ok) throw new Error('bad code');
       this.audit.record('login.mfa', 'user', payload.sub);
-      res.cookie(REFRESH_COOKIE, this.auth.signRefresh(payload.sub), {
+      res.cookie(REFRESH_COOKIE, await this.auth.issueRefresh(payload.sub), {
         httpOnly: true,
         sameSite: 'strict',
         secure: true,
@@ -118,12 +123,20 @@ export class AuthController {
   @Public()
   @Post('refresh')
   @HttpCode(200)
-  async refresh(@Req() req: Request) {
+  async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const token = req.cookies?.[REFRESH_COOKIE] as string | undefined;
     if (!token) throw new UnauthorizedException('missing refresh token');
     try {
-      const payload = await this.jwt.verifyAsync<{ sub: string; typ?: string }>(token);
+      const payload = await this.jwt.verifyAsync<{ sub: string; typ?: string; jti?: string }>(token);
       if (payload.typ !== 'refresh') throw new Error('not a refresh token');
+      const rotated = await this.auth.rotateRefresh(payload.jti, payload.sub);
+      res.cookie(REFRESH_COOKIE, rotated, {
+        httpOnly: true,
+        sameSite: 'strict',
+        secure: true,
+        maxAge: 7 * 24 * 3600 * 1000,
+        path: '/api/v1/auth',
+      });
       return { accessToken: this.auth.signAccess(payload.sub, '') };
     } catch {
       throw new UnauthorizedException('invalid refresh token');
@@ -133,9 +146,27 @@ export class AuthController {
   @Public()
   @Post('logout')
   @HttpCode(200)
-  async logout(@Res({ passthrough: true }) res: Response) {
-    this.audit.record('logout', 'user', undefined);
+  async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const token = req.cookies?.[REFRESH_COOKIE] as string | undefined;
+    if (token) {
+      try {
+        const payload = await this.jwt.verifyAsync<{ sub: string; typ?: string; jti?: string }>(token);
+        await this.auth.revokeRefresh(payload.jti, payload.sub);
+        this.audit.record('logout', 'user', payload.sub);
+      } catch {
+        this.audit.record('logout', 'user', undefined);
+      }
+    }
     res.clearCookie(REFRESH_COOKIE, { httpOnly: true, sameSite: 'strict', secure: true, path: '/api/v1/auth' });
+    return { ok: true };
+  }
+
+  @Post('password')
+  @HttpCode(200)
+  async password(@Req() req: Request, @Body() dto: PasswordDto) {
+    const { sub } = this.subject(req);
+    await this.auth.changePassword(sub, dto.current, dto.next);
+    this.audit.record('password.change', 'user', sub);
     return { ok: true };
   }
 }
