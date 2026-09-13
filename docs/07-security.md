@@ -120,7 +120,9 @@ Per SRS NFR-SEC-05, the following actions are written to `audit_log` (`05-data-m
 - Camera add/update/delete
 - Notification channel configuration changes
 
-Audit log entries are retained for a minimum of 1 year regardless of general event retention settings (`05-data-model.md` §4), since they exist specifically to support after-the-fact security review.
+Audit log entries are retained for a minimum of 1 year regardless of general event retention settings (`05-data-model.md` §4), since they exist specifically to support after-the-fact security review. The retention worker prunes older rows nightly (`AUDIT_RETENTION_DAYS`, default 365).
+
+Tamper evidence: every row carries `prev_hash`/`entry_hash` chained by sha256 over the previous hash plus the canonical row, written through a serialized queue so concurrent requests cannot fork the chain. `GET /audit-log/verify` recomputes the chain and reports the first break, if any. Rows predating the chain (NULL hashes) are skipped, never failed.
 
 ---
 

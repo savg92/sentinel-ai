@@ -68,6 +68,9 @@ model AuditEntry {
   action     String   @db.VarChar(100)
   targetType String?  @map("target_type") @db.VarChar(50)
   targetId   String?  @map("target_id") @db.Uuid
+  // Hash chain for tamper evidence (07-security.md §5): sha256(prevHash + canonical row).
+  prevHash   String?  @map("prev_hash") @db.VarChar(64)
+  entryHash  String?  @map("entry_hash") @db.VarChar(64)
   metadata   Json?
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
