@@ -1,5 +1,38 @@
 import { RetentionService } from './retention.module';
 
+describe('RetentionService partitions', () => {
+  it('ensures current plus next two months before pruning', async () => {
+    const calls: unknown[][] = [];
+    const prisma = {
+      $executeRaw: async (...args: unknown[]) => {
+        calls.push(args);
+        return 1;
+      },
+      recordingBookmark: { findMany: async () => [] },
+      persistedEvent: { findMany: async () => [], deleteMany: async () => ({ count: 0 }) },
+      faceRecognition: { findMany: async () => [], deleteMany: async () => ({ count: 0 }) },
+      auditEntry: { findMany: async () => [], deleteMany: async () => ({ count: 0 }) },
+    };
+    const svc = new RetentionService(prisma as never, { list: async () => [] } as never);
+    await svc.prune();
+    expect(calls.length).toBe(3);
+  });
+
+  it('tolerates partition-ensure failures (prune still runs)', async () => {
+    const prisma = {
+      $executeRaw: async () => {
+        throw new Error('no permission');
+      },
+      recordingBookmark: { findMany: async () => [] },
+      persistedEvent: { findMany: async () => [], deleteMany: async () => ({ count: 0 }) },
+      faceRecognition: { findMany: async () => [], deleteMany: async () => ({ count: 0 }) },
+      auditEntry: { findMany: async () => [], deleteMany: async () => ({ count: 0 }) },
+    };
+    const svc = new RetentionService(prisma as never, { list: async () => [] } as never);
+    await expect(svc.prune()).resolves.toMatchObject({ cameras: 0, deleted: 0 });
+  });
+});
+
 describe('RetentionService.prune', () => {
   it('exempts bookmarked events and cleans their snapshots', async () => {
     const events = [

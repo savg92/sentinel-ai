@@ -249,8 +249,8 @@ export class FacesService {
 
   /** Re-run matching for a site's unassigned queue (sentinel/commands/face_reindex). */
   async reindexSite(siteId: string): Promise<{ siteId: string; examined: number; assigned: number }> {
-    if (!this.tenants) return this.reindexSiteInner(siteId);
-    return this.tenants.transact(siteId, () => this.reindexSiteInner(siteId));
+    if (!this.tenants) return await this.reindexSiteInner(siteId);
+    return await this.tenants.transact(siteId, () => this.reindexSiteInner(siteId));
   }
 
   private async reindexSiteInner(siteId: string): Promise<{ siteId: string; examined: number; assigned: number }> {

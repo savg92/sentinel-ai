@@ -50,7 +50,9 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
       this.client?.subscribe(['frigate/events', 'frigate/stats', 'frigate-remote/+/events', 'frigate-remote/+/stats', 'sentinel/+/commands/face_reindex']);
     });
     this.client.on('message', (topic, buf) => {
-      void this.handle(topic, buf.toString());
+      // Never let a poison message kill the process: handle() resolves on all
+      // known failures, and this catch is the backstop for anything else.
+      this.handle(topic, buf.toString()).catch((err: Error) => this.log.error(`unhandled ingest failure: ${err.message}`));
     });
     // FR-EIS-04: exponential backoff reconnect, no durable-event loss (buffered in PG in full impl).
     this.client.on('close', () => {
@@ -140,8 +142,11 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
         }
         return { durable: true, event: persisted };
       };
-      if (!this.tenants) return run();
-      return this.tenants.transact(siteId, run);
+      // NOTE: `return await` is load-bearing here — a bare `return` of a
+      // rejecting promise bypasses the try/catch below and the rejection
+      // escapes as unhandled, which kills the process (proven live).
+      if (!this.tenants) return await run();
+      return await this.tenants.transact(siteId, run);
     } catch (err) {
       this.log.error(`bad frigate payload: ${(err as Error).message}`);
       return { error: true };

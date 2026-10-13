@@ -48,6 +48,17 @@ describe('IngestService classification (FR-EIS-02/03)', () => {
     expect(await ingest.handle('frigate/events', 'not-json{{{')).toEqual({ error: true });
   });
 
+  it('resolves (never rejects) when persistence fails — poison messages cannot kill the process', async () => {
+    const events = new EventsService(null);
+    (events as unknown as { memory: Map<string, never> }).memory.set = () => {
+      throw new Error('no partition of relation "events" found for row');
+    };
+    const ingest = new IngestService(events, new CamerasService(null), new FacesService(null), null);
+    await expect(
+      ingest.handle('frigate/events', JSON.stringify({ id: 'evt1', camera: 'porch', label: 'person', type: 'person' })),
+    ).resolves.toEqual({ error: true });
+  });
+
   it('treats remote stats as ephemeral with node attribution', async () => {
     const { ingest } = wire();
     expect(await ingest.handle('frigate-remote/garage/events', 'not-json{{{')).toEqual({ error: true });

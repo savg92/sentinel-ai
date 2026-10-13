@@ -90,8 +90,13 @@ export class PipelineWorkerService implements OnModuleInit, OnModuleDestroy {
   }
 
   async score(data: ScoreJob): Promise<void> {
-    const siteId = await this.tenants.siteForCamera(data.cameraId).catch(() => null);
-    return this.tenants.transact(siteId, () => this.scoreInner(data));
+    // A poison job must fail loudly once, never retry-loop or crash the worker.
+    try {
+      const siteId = await this.tenants.siteForCamera(data.cameraId).catch(() => null);
+      await this.tenants.transact(siteId, () => this.scoreInner(data));
+    } catch (err) {
+      this.log.error(`score aborted for ${data.eventId}: ${(err as Error).message}`);
+    }
   }
 
   private async scoreInner(data: ScoreJob): Promise<void> {

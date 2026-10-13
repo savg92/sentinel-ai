@@ -45,6 +45,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       this.log.warn('prune skipped — no postgres (degraded mode)');
       return { cameras: 0, deleted: 0, auditDeleted: 0, snapshotsDeleted: 0 };
     }
+    await this.ensurePartitions();
     // Bookmarked events are exempt from pruning (06-api-spec §1.5).
     const bookmarks = await this.prisma.recordingBookmark.findMany({ select: { eventId: true, frigateRecordingId: true } });
     const kept = new Set<string>();
@@ -71,6 +72,20 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
     }
     this.log.log(`prune complete: ${deleted} event(s) past retention across ${cameras.length} camera(s), ${snapshotsDeleted} snapshot(s), ${auditDeleted} audit row(s) past ${AUDIT_RETENTION_DAYS}d`);
     return { cameras: cameras.length, deleted, auditDeleted, snapshotsDeleted };
+  }
+
+  /** Keep current + next two months' partitions present so inserts never fail. */
+  async ensurePartitions(): Promise<void> {
+    if (!this.prisma) return;
+    try {
+      const now = new Date();
+      for (const offset of [0, 1, 2]) {
+        const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1));
+        await this.prisma.$executeRaw`SELECT ensure_event_partition(${month}::timestamptz)`;
+      }
+    } catch (err) {
+      this.log.warn(`partition ensure skipped: ${(err as Error).message}`);
+    }
   }
 
   private async pruneCamera(cam: Camera, kept: Set<string>): Promise<{ deleted: number; snapshotsDeleted: number }> {
