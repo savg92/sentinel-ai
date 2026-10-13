@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
-import { api } from '../../lib/api';
+import { api, errorMessage } from '../../lib/api';
 import { useLocale } from '../../components/LocaleProvider';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
@@ -26,6 +26,7 @@ export default function FacesPage() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [name, setName] = useState('');
   const [role, setRole] = useState('family');
+  const [msg, setMsg] = useState('');
   const { tr } = useLocale();
 
   useEffect(() => {
@@ -42,6 +43,9 @@ export default function FacesPage() {
       const created = (await res.json()) as Profile;
       setProfiles((p) => [...p, created]);
       setName('');
+      setMsg('');
+    } else {
+      setMsg(await errorMessage(tr, res));
     }
   }
 
@@ -92,6 +96,7 @@ export default function FacesPage() {
             <Button type="submit">
               <Plus /> {tr('faces.create')}
             </Button>
+            {msg && <p className="text-sm text-muted-foreground">{msg}</p>}
           </form>
         </CardContent>
       </Card>

@@ -1,5 +1,7 @@
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000/api/v1';
 
+import type { Dict } from './format';
+
 let accessToken = '';
 
 export function setAccessToken(t: string) {
@@ -21,6 +23,29 @@ export function getAccessToken(): string {
     }
   }
   return accessToken;
+}
+
+export function clearAccessToken(): void {
+  accessToken = '';
+  try {
+    localStorage.removeItem('sentinel-token');
+  } catch {
+    /* private mode */
+  }
+}
+
+/** Human-readable request failure; never a bare status code. */
+export async function errorMessage(tr: (key: keyof Dict, vars?: Record<string, string | number>) => string, res: Response): Promise<string> {
+  if (res.status === 403) {
+    try {
+      const body = (await res.clone().json()) as { error?: string };
+      if (body?.error === 'site_forbidden') return tr('errors.siteForbidden');
+    } catch {
+      /* fall through to status */
+    }
+  }
+  if (res.status === 401) return tr('auth.invalid');
+  return `failed (${res.status})`;
 }
 
 function currentSite(explicit?: string): string | undefined {

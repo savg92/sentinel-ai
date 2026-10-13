@@ -59,8 +59,8 @@ await page.evaluate((site) => localStorage.setItem('sentinel-site', site), E2E_S
 await page.fill('input[placeholder="Username"]', E2E_USER);
 await page.fill('input[type="password"]', E2E_PASS);
 await page.click('button[type="submit"]');
-await page.waitForFunction(() => document.body.innerText.includes('Logged in.'), null, { timeout: 10000 }).catch(() => null);
-check('W0 login submits and reports logged-in', (await page.content()).includes('Logged in.'));
+await page.waitForURL(`${BASE}/`, { timeout: 10000 }).catch(() => null);
+check('W0 login submits and redirects to dashboard', new URL(page.url()).pathname === '/');
 const token = await page.evaluate(() => localStorage.getItem('sentinel-token'));
 check('W0 session token persisted', !!token);
 
@@ -88,7 +88,12 @@ if (canvas) {
     await page.mouse.click(box.x + box.width * x, box.y + box.height * y);
     await page.waitForTimeout(150);
   }
+  // Double-click closes the shape (green stroke + closed badge).
+  const closeBox = await canvas.boundingBox();
+  await page.mouse.dblclick(closeBox.x + closeBox.width * 0.5, closeBox.y + closeBox.height * 0.5);
+  await page.waitForTimeout(400);
 }
+check('W1 zone closes on double-click', (await page.$$('button:has-text("Reopen"), button:has-text("Reabrir"), button:has-text("Erneut öffnen")')).length > 0);
 await page.click('button[type="submit"]');
 await page.waitForTimeout(1000);
 check('W1 zone created on drawn polygon', (await page.textContent('main')).includes(`e2e-zone-${TS}`));
@@ -222,11 +227,12 @@ try {
   await page.fill('input[placeholder^="6-digit"]', code2);
   await page.click('button:has-text("Disable")');
   await page.waitForTimeout(1000);
-  mfaOk = true;
+  const after = await page.textContent('main');
+  mfaOk = after.includes('not enabled') || after.includes('no activado') || after.includes('nicht aktiv');
 } catch (err) {
   mfaOk = false;
 }
-check('W6 MFA enable→disable roundtrip', mfaOk);
+check('W6 MFA enable→disable roundtrip (admin left clean)', mfaOk);
 
 // ── W7. Audit verify + locale ────────────────────────────────
 await page.goto(`${BASE}/audit`);
@@ -240,6 +246,13 @@ await page.waitForTimeout(800);
 const esBody = await page.textContent('main');
 check('W7 locale switch renders Spanish', esBody.includes('Analíticas'), esBody.slice(0, 80));
 await page.screenshot({ path: `${SHOTS}/analytics-es.png` });
+
+// ── W8. Logout returns to login and drops the session ────────
+await page.goto(`${BASE}/`);
+await page.click('aside button:has-text("Log out"), aside button:has-text("Cerrar sesión"), aside button:has-text("Abmelden")');
+await page.waitForURL(`${BASE}/login`, { timeout: 10000 }).catch(() => null);
+check('W8 logout redirects to login', new URL(page.url()).pathname === '/login');
+check('W8 session token cleared', (await page.evaluate(() => localStorage.getItem('sentinel-token'))) === null);
 
 await browser.close();
 const failed = results.filter((r) => !r.ok);

@@ -10,12 +10,15 @@ import {
   Gauge,
   KeyRound,
   LayoutDashboard,
+  LogOut,
   ScanFace,
   ScrollText,
   Shapes,
   SlidersHorizontal,
   Users,
 } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { api, clearAccessToken } from '../lib/api';
 import { cn } from '../lib/utils';
 import type { Dict } from '../lib/format';
 import { LanguageSwitch, useLocale } from './LocaleProvider';
@@ -38,6 +41,7 @@ const LINKS: Array<{ href: string; key: keyof Dict; icon: typeof LayoutDashboard
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { tr } = useLocale();
   const [siteId, setSiteId] = useState('');
 
@@ -92,11 +96,23 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
         <div className="mt-auto space-y-3 p-4">
           <Separator />
+          {!siteId && <p className="rounded-md border border-destructive/50 bg-destructive/10 p-2 text-xs">{tr('site.required')}</p>}
           <LanguageSwitch />
           <div>
             <div className="mb-1 text-xs font-medium text-muted-foreground">{tr('site.label')}</div>
             <Input placeholder={tr('site.placeholder')} value={siteId} onChange={(e) => changeSite(e.target.value)} />
           </div>
+          <button
+            onClick={async () => {
+              await api('/auth/logout', { method: 'POST' }).catch(() => null);
+              clearAccessToken();
+              router.push('/login');
+            }}
+            className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+          >
+            <LogOut className="h-4 w-4 shrink-0" />
+            <span>{tr('auth.logout')}</span>
+          </button>
         </div>
       </aside>
       <main className="min-w-0 flex-1 p-6 lg:p-8">{children}</main>

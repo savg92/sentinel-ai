@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { UserPlus } from 'lucide-react';
-import { api } from '../../lib/api';
+import { api, errorMessage } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useLocale } from '../../components/LocaleProvider';
 import { Badge } from '../../components/ui/badge';
@@ -48,7 +48,7 @@ export default function UsersPage() {
 
   async function call(path: string, method: string, body?: unknown) {
     const res = await api(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
-    setMsg(res.ok ? JSON.stringify(await res.json()) : `failed (${res.status})`);
+    setMsg(res.ok ? JSON.stringify(await res.json()) : await errorMessage(tr, res));
     refresh().catch(() => null);
   }
 

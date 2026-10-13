@@ -67,6 +67,7 @@ export class UsersService {
   }
 
   async setMemberRole(userId: string, siteId: string, rbacRole: string) {
+    if (!isUuid(userId) || !isUuid(siteId)) throw new BadRequestException('userId and siteId must be UUIDs');
     if (!RBAC_ROLES.includes(rbacRole)) throw new BadRequestException(`unknown RBAC role: ${rbacRole}`);
     const prisma = this.requireDb();
     return prisma.membership.upsert({
@@ -77,6 +78,7 @@ export class UsersService {
   }
 
   async removeMember(userId: string, siteId: string) {
+    if (!isUuid(userId) || !isUuid(siteId)) throw new BadRequestException('userId and siteId must be UUIDs');
     const prisma = this.requireDb();
     await prisma.membership.delete({ where: { userId_siteId: { userId, siteId } } }).catch(() => null);
     return { userId, siteId, deleted: true };

@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { api } from '../../../lib/api';
+import { api, errorMessage } from '../../../lib/api';
 import { WebRTCPlayer } from '../../../components/WebRTCPlayer';
 import { useLocale } from '../../../components/LocaleProvider';
 import { Button } from '../../../components/ui/button';
@@ -20,7 +20,7 @@ export default function CameraDetail({ params }: { params: { id: string } }) {
 
   async function ptz(action: string, extra?: Record<string, unknown>) {
     const res = await api(`/cameras/${params.id}/ptz`, { method: 'POST', body: JSON.stringify({ action, ...extra }) });
-    if (!res.ok) setMsg(`failed (${res.status})`);
+    if (!res.ok) setMsg(await errorMessage(tr, res));
   }
 
   async function saveOnvif(e: React.FormEvent) {
@@ -29,7 +29,7 @@ export default function CameraDetail({ params }: { params: { id: string } }) {
       method: 'PUT',
       body: JSON.stringify({ onvifHost: onvifHost || undefined, onvifUser: onvifUser || undefined, onvifPass: onvifPass || undefined }),
     });
-    setMsg(res.ok ? 'OK' : `failed (${res.status})`);
+    setMsg(res.ok ? 'OK' : await errorMessage(tr, res));
   }
 
   return (

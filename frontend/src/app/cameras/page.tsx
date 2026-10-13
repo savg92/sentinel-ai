@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
-import { api } from '../../lib/api';
+import { api, errorMessage } from '../../lib/api';
 import { useLocale } from '../../components/LocaleProvider';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
@@ -20,6 +20,7 @@ export default function CamerasPage() {
   const [name, setName] = useState('');
   const [rtspUrl, setRtspUrl] = useState('');
   const [sourceType, setSourceType] = useState('rtsp');
+  const [msg, setMsg] = useState('');
   const { tr } = useLocale();
 
   useEffect(() => {
@@ -38,6 +39,9 @@ export default function CamerasPage() {
       setName('');
       setRtspUrl('');
       setSourceType('rtsp');
+      setMsg('');
+    } else {
+      setMsg(await errorMessage(tr, res));
     }
   }
 
@@ -86,10 +90,11 @@ export default function CamerasPage() {
                 <option value="thermal">{tr('cameras.sourceThermal')}</option>
               </select>
             </div>
-            <div className="flex items-end">
+            <div className="flex items-end gap-3">
               <Button type="submit">
                 <Plus /> {tr('cameras.add')}
               </Button>
+              {msg && <p className="text-sm text-muted-foreground">{msg}</p>}
             </div>
           </form>
         </CardContent>

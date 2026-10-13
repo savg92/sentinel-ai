@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { api } from '../../lib/api';
+import { api, errorMessage } from '../../lib/api';
 import { ZoneEditor, type Point } from '../../components/ZoneEditor';
 import { useLocale } from '../../components/LocaleProvider';
 import { Badge } from '../../components/ui/badge';
@@ -29,6 +29,7 @@ export default function ZonesPage() {
   const [name, setName] = useState('');
   const [multiplier, setMultiplier] = useState('1.0');
   const [polygon, setPolygon] = useState<Point[]>([]);
+  const [msg, setMsg] = useState('');
   const { tr } = useLocale();
 
   useEffect(() => {
@@ -62,6 +63,9 @@ export default function ZonesPage() {
       setZones((z) => [...z, created]);
       setName('');
       setPolygon([]);
+      setMsg('');
+    } else {
+      setMsg(await errorMessage(tr, res));
     }
   }
 
@@ -122,6 +126,7 @@ export default function ZonesPage() {
             <Button type="submit" disabled={polygon.length < 3 || !name}>
               <Plus /> {tr('zones.create')}
             </Button>
+            {msg && <p className="text-sm text-muted-foreground">{msg}</p>}
           </form>
         </CardContent>
       </Card>

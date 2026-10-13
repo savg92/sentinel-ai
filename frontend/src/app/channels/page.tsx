@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { Save } from 'lucide-react';
-import { api } from '../../lib/api';
+import { api, errorMessage } from '../../lib/api';
 import { useLocale } from '../../components/LocaleProvider';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
@@ -41,7 +41,7 @@ export default function ChannelsPage() {
 
   async function test(channel: string) {
     const res = await api(`/notifications/channels/${channel}/test`, { method: 'POST' });
-    setResult(`${channel}: ${res.ok ? JSON.stringify(await res.json()) : `failed (${res.status})`}`);
+    setResult(`${channel}: ${res.ok ? JSON.stringify(await res.json()) : await errorMessage(tr, res)}`);
   }
 
   async function save(c: ChannelState) {
@@ -62,7 +62,7 @@ export default function ChannelsPage() {
       setChannels((await res.json()) as ChannelState[]);
       setResult(`${c.channel}: OK`);
     } else {
-      setResult(`${c.channel}: failed (${res.status})`);
+      setResult(`${c.channel}: ${await errorMessage(tr, res)}`);
     }
   }
 

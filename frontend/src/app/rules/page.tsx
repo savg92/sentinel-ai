@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { api } from '../../lib/api';
+import { api, errorMessage } from '../../lib/api';
 import { useLocale } from '../../components/LocaleProvider';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
@@ -43,6 +43,7 @@ export default function RulesPage() {
   const [timeStart, setTimeStart] = useState('');
   const [timeEnd, setTimeEnd] = useState('');
   const [minScore, setMinScore] = useState('0');
+  const [msg, setMsg] = useState('');
   const { tr } = useLocale();
 
   useEffect(() => {
@@ -85,6 +86,9 @@ export default function RulesPage() {
       const created = (await res.json()) as Rule;
       setRules((r) => [...r, created]);
       setName('');
+      setMsg('');
+    } else {
+      setMsg(await errorMessage(tr, res));
     }
   }
 
@@ -175,10 +179,11 @@ export default function RulesPage() {
               <Label htmlFor="rule-min">{tr('rules.minScorePh')}</Label>
               <Input id="rule-min" placeholder={tr('rules.minScorePh')} value={minScore} onChange={(e) => setMinScore(e.target.value)} />
             </div>
-            <div className="flex items-end">
+            <div className="flex items-end gap-3">
               <Button type="submit">
                 <Plus /> {tr('rules.create')}
               </Button>
+              {msg && <p className="text-sm text-muted-foreground">{msg}</p>}
             </div>
           </form>
         </CardContent>

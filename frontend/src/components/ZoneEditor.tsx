@@ -8,6 +8,7 @@ export type Point = [number, number];
 /** Click-to-draw polygon editor over a 640x360 canvas (FR-RES-01). Coordinates are normalized 0-1. */
 export function ZoneEditor({ value, onChange }: { value: Point[]; onChange: React.Dispatch<React.SetStateAction<Point[]>> }) {
   const [hover, setHover] = useState<Point | null>(null);
+  const [closed, setClosed] = useState(false);
   const { tr } = useLocale();
   const W = 640;
   const H = 360;
@@ -17,6 +18,12 @@ export function ZoneEditor({ value, onChange }: { value: Point[]; onChange: Reac
     return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))];
   }
 
+  function nearFirst(p: Point): boolean {
+    if (value.length < 3) return false;
+    const [fx, fy] = value[0];
+    return Math.hypot(p[0] - fx, p[1] - fy) < 0.035;
+  }
+
   function draw(canvas: HTMLCanvasElement | null) {
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -24,14 +31,14 @@ export function ZoneEditor({ value, onChange }: { value: Point[]; onChange: Reac
     ctx.clearRect(0, 0, W, H);
     ctx.fillStyle = '#111';
     ctx.fillRect(0, 0, W, H);
-    const pts = hover ? [...value, hover] : value;
+    const pts = !closed && hover ? [...value, hover] : value;
     if (pts.length > 0) {
-      ctx.strokeStyle = '#4da3ff';
+      ctx.strokeStyle = closed ? '#4ade80' : '#4da3ff';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(pts[0][0] * W, pts[0][1] * H);
       for (const [x, y] of pts.slice(1)) ctx.lineTo(x * W, y * H);
-      if (!hover && value.length > 2) ctx.closePath();
+      if (closed || (!hover && value.length > 2)) ctx.closePath();
       ctx.stroke();
       ctx.fillStyle = '#ff5a5a';
       for (const [x, y] of value) {
@@ -39,6 +46,17 @@ export function ZoneEditor({ value, onChange }: { value: Point[]; onChange: Reac
         ctx.arc(x * W, y * H, 4, 0, Math.PI * 2);
         ctx.fill();
       }
+    }
+  }
+
+  function clickPoint(p: Point) {
+    if (closed) {
+      setClosed(false);
+      onChange((prev) => [...prev, p]);
+    } else if (nearFirst(p)) {
+      setClosed(true);
+    } else {
+      onChange((prev) => [...prev, p]);
     }
   }
 
@@ -51,15 +69,23 @@ export function ZoneEditor({ value, onChange }: { value: Point[]; onChange: Reac
         ref={draw}
         onClick={(e) => {
           const p = pos(e);
-          onChange((prev) => [...prev, p]);
+          clickPoint(p);
+        }}
+        onDoubleClick={() => {
+          if (value.length >= 3) setClosed(true);
         }}
         onMouseMove={(e) => setHover(pos(e))}
         onMouseLeave={() => setHover(null)}
       />
       <div className="flex items-center gap-2">
         <Button type="button" variant="outline" size="sm" onClick={() => onChange((prev) => prev.slice(0, -1))}>{tr('zones.undo')}</Button>
-        <Button type="button" variant="ghost" size="sm" onClick={() => onChange([])}>{tr('zones.clear')}</Button>
-        <span className="text-sm text-muted-foreground">{tr('zones.pointsHint', { n: value.length })}</span>
+        <Button type="button" variant="ghost" size="sm" onClick={() => { onChange([]); setClosed(false); }}>{tr('zones.clear')}</Button>
+        {closed && (
+          <Button type="button" variant="secondary" size="sm" onClick={() => setClosed(false)}>{tr('zones.reopen')}</Button>
+        )}
+        <span className="text-sm text-muted-foreground">
+          {closed ? tr('zones.closed') : tr('zones.pointsHint', { n: value.length })} · {tr('zones.closeHint')}
+        </span>
       </div>
     </div>
   );

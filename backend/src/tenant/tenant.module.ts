@@ -1,9 +1,10 @@
-import { CanActivate, Controller, ExecutionContext, Get, HttpException, HttpStatus, Inject, Injectable, Module, NestInterceptor, Optional, Post, Body, CallHandler, SetMetadata } from '@nestjs/common';
+import { BadRequestException, CanActivate, Controller, ExecutionContext, Get, HttpException, HttpStatus, Inject, Injectable, Module, NestInterceptor, Optional, Post, Body, CallHandler, SetMetadata } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { Observable, from } from 'rxjs';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { IsOptional, IsString } from 'class-validator';
+import { isUuid } from '../common/uuid';
 import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
 import { PRISMA_SYSTEM } from '../db/db.module';
@@ -227,6 +228,7 @@ export class SitesController {
   @Post('invite')
   @RequireCapability('users.manage')
   invite(@Body() dto: InviteDto) {
+    if (!isUuid(dto.userId) || !isUuid(dto.siteId)) throw new BadRequestException('userId and siteId must be UUIDs');
     return this.tenants.invite(dto.userId, dto.siteId, dto.rbacRole);
   }
 }

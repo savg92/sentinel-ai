@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { KeyRound } from 'lucide-react';
-import { api } from '../../lib/api';
+import { api, errorMessage } from '../../lib/api';
 import { useLocale } from '../../components/LocaleProvider';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
@@ -24,7 +24,7 @@ export default function MfaPage() {
       setUrl(body.otpauthUrl);
       setMsg('');
     } else {
-      setMsg(`failed (${res.status})`);
+      setMsg(await errorMessage(tr, res));
     }
   }
 

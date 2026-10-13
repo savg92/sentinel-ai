@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { LogIn } from 'lucide-react';
 import { api, setAccessToken } from '../../lib/api';
 import { LanguageSwitch, useLocale } from '../../components/LocaleProvider';
@@ -15,6 +16,7 @@ export default function LoginPage() {
   const [mfaToken, setMfaToken] = useState('');
   const [mfaCode, setMfaCode] = useState('');
   const { tr } = useLocale();
+  const router = useRouter();
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -23,10 +25,14 @@ export default function LoginPage() {
       const body = (await res.json()) as { accessToken?: string; mfaRequired?: boolean; mfaToken?: string };
       if (body.accessToken) {
         setAccessToken(body.accessToken);
-        setMsg(tr('auth.loggedIn'));
+        router.push('/');
       } else if (body.mfaRequired && body.mfaToken) {
         setMfaToken(body.mfaToken);
         setMsg(tr('auth.mfaTitle'));
+        return;
+      } else {
+        setMsg(tr('auth.invalid'));
+        return;
       }
     } else if (res.status === 401) {
       setMsg(tr('auth.invalid'));
@@ -41,8 +47,8 @@ export default function LoginPage() {
     if (res.ok) {
       const body = (await res.json()) as { accessToken?: string };
       if (body.accessToken) setAccessToken(body.accessToken);
-      setMsg(tr('auth.loggedIn'));
       setMfaToken('');
+      router.push('/');
     } else {
       setMsg(tr('auth.invalid'));
     }

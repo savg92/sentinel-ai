@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
-import { api } from '../../lib/api';
+import { api, errorMessage } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useLocale } from '../../components/LocaleProvider';
 import { Button } from '../../components/ui/button';
@@ -35,7 +35,7 @@ export default function AuditPage() {
   async function verify() {
     const res = await api('/audit-log/verify');
     if (!res.ok) {
-      setVerdict(`failed (${res.status})`);
+      setVerdict(await errorMessage(tr, res));
       return;
     }
     const body = (await res.json()) as { ok: boolean; checked: number; brokenAt?: string };

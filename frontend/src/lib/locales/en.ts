@@ -160,4 +160,10 @@ export const en = {
   'cameras.onvifUserPh': 'ONVIF user',
   'cameras.onvifPassPh': 'ONVIF password (write-only)',
   'cameras.saveOnvif': 'Save ONVIF',
+  'errors.siteForbidden': 'Access denied for this site — set the Site ID in the sidebar.',
+  'site.required': 'Set a Site ID in the sidebar to use the dashboard.',
+  'auth.logout': 'Log out',
+  'zones.closeHint': 'Double-click (or click near the first point) to close the shape.',
+  'zones.reopen': 'Reopen',
+  'zones.closed': 'closed',
 } as const;
