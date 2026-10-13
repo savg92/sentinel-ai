@@ -4,7 +4,7 @@ _UI surfaces only, EN default with ES + DE additive set (per `ADR-011-i18n.md`).
 
 ## 1. Inventory method (proposed)
 
-The catalog in §2 was built by reading every `.tsx`/`.ts` file under `frontend/src` (19 files: 13 `app/` routes including `layout`, 4 components, 2 `lib` modules; Next.js 14.2.5, no i18n library in `frontend/package.json`) and recording each user-visible string with a `file:line` citation against the current tree. `lib/` files are included only for UI-surfaced error strings (neither carries any — noted explicitly so a future implementer does not re-survey them). Backend code is excluded except `backend/src/auth/auth.service.ts:34` ("invalid credentials"), the single backend string that surfaces directly in the login UI. Code comments, `aria`-less structural attributes (except the `<html lang>` attribute, which a locale switch must update), URLs, and API paths are not localizable strings and are listed as surveyed-but-excluded where they could confuse an implementer.
+The catalog in §2 was built by reading every `.tsx`/`.ts` file under `frontend/src` (23 files: 17 `app/` routes including `layout`, 4 components, 2 `lib` modules; Next.js 14.2.5, no i18n library in `frontend/package.json`) and recording each user-visible string with a `file:line` citation against the current tree. `lib/` files are included only for UI-surfaced error strings (neither carries any — noted explicitly so a future implementer does not re-survey them). Backend code is excluded except `backend/src/auth/auth.service.ts:34` ("invalid credentials"), the single backend string that surfaces directly in the login UI. Code comments, `aria`-less structural attributes (except the `<html lang>` attribute, which a locale switch must update), URLs, and API paths are not localizable strings and are listed as surveyed-but-excluded where they could confuse an implementer.
 
 ## 2. UI string catalog (proposed)
 
@@ -98,12 +98,19 @@ One row per string. Class values: nav, heading, label, action, status, error. Cu
 | 84 | `frontend/src/app/cameras/page.tsx` (source select) | Source label + RTSP/ONVIF/USB/thermal options | label |
 | 85 | `frontend/src/app/cameras/[id]/page.tsx` (PTZ pad) | PTZ title + Up/Down/Left/Right/Stop actions | heading / action |
 | 86 | `frontend/src/app/page.tsx` (site field) | Site ID label + site id placeholder | label |
+| 87 | `frontend/src/app/analytics/page.tsx` | Title, totals, trend/by-camera/zone headings + row templates, empty state | heading / status |
+| 88 | `frontend/src/app/users/page.tsx` | Title, role set/remove, user delete, MFA reset, invite form + placeholders, empty memberships | heading / action / label |
+| 89 | `frontend/src/app/mfa/page.tsx` | Title, status lines, setup/secret/URL labels, enable/disable | heading / status / action / label |
+| 90 | `frontend/src/app/audit/page.tsx` | Title, filter placeholders, apply/verify, chain verdicts, empty state | heading / label / action / status |
+| 91 | `frontend/src/app/channels/page.tsx` (config form) | Threshold, save, config-JSON placeholder, locale label | label / action |
+| 92 | `frontend/src/app/cameras/[id]/page.tsx` (preset + ONVIF) | Preset placeholder + go action; ONVIF title, host/user/pass placeholders, save | heading / action / label |
+| 93 | `frontend/src/app/page.tsx` (nav) | Analytics/Users/Audit/Two-factor links | nav |
 | — | `frontend/src/lib/api.ts` | surveyed: no UI strings (comments only) | — |
 | — | `frontend/src/lib/socket.ts` | surveyed: no UI strings (comments only) | — |
 
 ## 3. Locale strategy (proposed)
 
-The exact set is EN (default) + ES + DE — additive rollout, no EN string removed, no fourth language implied. The dashboard negotiates the initial locale from the browser (`Accept-Language` / `navigator.language`, best match against `en`/`es`/`de`, fallback to EN) and offers a persisted per-user manual switch that overrides detection on every visit. Locale state lives entirely in the dashboard; the API stays locale-neutral (`03-architecture.md` §2.11). The UI-only boundary covers every §2 row including notification content as rendered in the dashboard UI; backend Telegram/Email/Push bodies are excluded until the notification engine work reopens ADR-011.
+The exact set is EN (default) + ES + DE — additive rollout, no EN string removed, no fourth language implied. The dashboard negotiates the initial locale from the browser (`Accept-Language` / `navigator.language`, best match against `en`/`es`/`de`, fallback to EN) and offers a persisted per-user manual switch that overrides detection on every visit. Locale state lives entirely in the dashboard; the API stays locale-neutral (`03-architecture.md` §2.11). The UI-only boundary covers every §2 row including notification content as rendered in the dashboard UI; outbound alert headlines additionally render per channel `locale` (`en`/`es`/`de`, default `en`) via backend templates (`06-api-spec.md` §1.7).
 
 ## 4. Key and format conventions (proposed)
 

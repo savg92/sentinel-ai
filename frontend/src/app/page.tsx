@@ -44,7 +44,7 @@ export default function Home() {
         <EventTimeline events={events} />
       </section>
       <nav>
-        <a href="/cameras">{tr('nav.cameras')}</a> | <a href="/zones">{tr('nav.zones')}</a> | <a href="/rules">{tr('nav.rules')}</a> | <a href="/events">{tr('nav.events')}</a> | <a href="/faces">{tr('nav.faces')}</a> | <a href="/channels">{tr('nav.channels')}</a> | <a href="/login">{tr('nav.login')}</a>
+        <a href="/cameras">{tr('nav.cameras')}</a> | <a href="/zones">{tr('nav.zones')}</a> | <a href="/rules">{tr('nav.rules')}</a> | <a href="/events">{tr('nav.events')}</a> | <a href="/faces">{tr('nav.faces')}</a> | <a href="/channels">{tr('nav.channels')}</a> | <a href="/analytics">{tr('nav.analytics')}</a> | <a href="/users">{tr('nav.users')}</a> | <a href="/audit">{tr('nav.audit')}</a> | <a href="/mfa">{tr('nav.mfa')}</a> | <a href="/login">{tr('nav.login')}</a>
       </nav>
     </main>
   );
