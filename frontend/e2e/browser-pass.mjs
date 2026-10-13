@@ -213,6 +213,9 @@ if (created) {
 }
 
 // ── W6. MFA roundtrip (enable → disable, always leaves admin clean) ──
+// Proof of clean state: a plain password login afterwards must yield an
+// access token directly (no mfaRequired). Anything less fails loudly so a
+// dirty MFA state can never poison later runs silently again.
 let mfaOk = false;
 try {
   await page.goto(`${BASE}/mfa`);
@@ -227,12 +230,19 @@ try {
   await page.fill('input[placeholder^="6-digit"]', code2);
   await page.click('button:has-text("Disable")');
   await page.waitForTimeout(1000);
-  const after = await page.textContent('main');
-  mfaOk = after.includes('not enabled') || after.includes('no activado') || after.includes('nicht aktiv');
+  const relogin = await page.evaluate(async ({ apiBase, user, pass }) => {
+    const r = await fetch(`${apiBase}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: user, password: pass }),
+    });
+    return r.json();
+  }, { apiBase: API, user: E2E_USER, pass: E2E_PASS });
+  mfaOk = !!relogin.accessToken && !relogin.mfaRequired;
 } catch (err) {
   mfaOk = false;
 }
-check('W6 MFA enable→disable roundtrip (admin left clean)', mfaOk);
+check('W6 MFA enable→disable roundtrip (admin proven clean)', mfaOk);
 
 // ── W7. Audit verify + locale ────────────────────────────────
 await page.goto(`${BASE}/audit`);

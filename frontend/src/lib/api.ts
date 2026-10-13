@@ -39,7 +39,12 @@ export async function errorMessage(tr: (key: keyof Dict, vars?: Record<string, s
   if (res.status === 403) {
     try {
       const body = (await res.clone().json()) as { error?: string };
-      if (body?.error === 'site_forbidden') return tr('errors.siteForbidden');
+      if (body?.error === 'site_forbidden') {
+        // Same status for both cases — disambiguate client-side so the
+        // message tells the operator exactly what to fix.
+        if (!currentSite()) return tr('errors.siteForbidden');
+        return tr('errors.siteRejected');
+      }
     } catch {
       /* fall through to status */
     }

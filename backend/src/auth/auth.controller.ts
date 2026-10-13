@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, Post, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ThrottlerGuard, Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
@@ -96,15 +96,21 @@ export class AuthController {
     return { sub: payload.sub, username: payload.username ?? 'user' };
   }
 
+  @Get('mfa/status')
+  @NoSite()
+  @HttpCode(200)
+  async mfaStatus(@Req() req: Request) {
+    const { sub } = this.subject(req);
+    return this.auth.mfaStatus(sub);
+  }
+
   @Post('mfa/setup')
   @NoSite()
   @HttpCode(200)
   async mfaSetup(@Req() req: Request) {
     const { sub, username } = this.subject(req);
     return this.auth.beginMfa(sub, username);
-  }
-
-  @Post('mfa/enable')
+  }  @Post('mfa/enable')
   @NoSite()
   @HttpCode(200)
   async mfaEnable(@Req() req: Request, @Body() dto: MfaCodeDto) {

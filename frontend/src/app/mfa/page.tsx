@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { KeyRound } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
 import { useLocale } from '../../components/LocaleProvider';
@@ -15,6 +15,15 @@ export default function MfaPage() {
   const [msg, setMsg] = useState('');
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const { tr } = useLocale();
+
+  useEffect(() => {
+    api('/auth/mfa/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && typeof d.mfaEnabled === 'boolean') setEnabled(d.mfaEnabled);
+      })
+      .catch(() => null);
+  }, []);
 
   async function setup() {
     const res = await api('/auth/mfa/setup', { method: 'POST' });

@@ -165,6 +165,7 @@ export const es: Partial<Dict> = {
   'cameras.onvifPassPh': 'contraseña ONVIF (solo escritura)',
   'cameras.saveOnvif': 'Guardar ONVIF',
   'errors.siteForbidden': 'Acceso denegado para este sitio — configura el ID de sitio en la barra lateral.',
+  'errors.siteRejected': 'Este sitio fue rechazado — sitio desconocido o sin pertenencia. Elige otro sitio en la barra lateral.',
   'site.required': 'Configura un ID de sitio en la barra lateral para usar el panel.',
   'auth.logout': 'Cerrar sesión',
   'zones.closeHint': 'Doble clic (o clic cerca del primer punto) para cerrar la forma.',

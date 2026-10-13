@@ -16,7 +16,7 @@ Enforced by the global `TenantGuard` (see ADR-009). Every site-scoped request ca
 | `POST` | `/auth/logout` | Revoke the current refresh session and clear the cookie | No |
 | `POST` | `/auth/password` | Rotate the password (current verified, Argon2id re-hash, all sessions revoked) | Yes |
 | `POST` | `/auth/mfa/setup` | Start TOTP enrollment, return secret + `otpauth://` URL (`07-security.md` §2.6) | Yes |
-| `POST` | `/auth/mfa/enable` | Verify a TOTP code and enforce MFA for the user | Yes |
+| `GET` | `/auth/mfa/status` | Current MFA enrollment state (`{mfaEnabled}`) for the caller | Yes || `POST` | `/auth/mfa/enable` | Verify a TOTP code and enforce MFA for the user | Yes |
 | `POST` | `/auth/mfa/disable` | Verify a TOTP code and clear MFA enrollment | Yes |
 | `POST` | `/auth/mfa/verify` | Exchange a 5-minute `mfaToken` plus TOTP code for tokens (second login step) | No |
 | `GET` | `/system/health` | Aggregated health: CPU, RAM, disk, per-camera online/offline, AI subsystem status | Yes |

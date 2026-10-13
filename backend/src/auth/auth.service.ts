@@ -129,6 +129,12 @@ export class AuthService {
     return verifyTotp(user.mfaSecret, code);
   }
 
+  async mfaStatus(userId: string): Promise<{ mfaEnabled: boolean }> {
+    if (!this.prisma) return { mfaEnabled: false };
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    return { mfaEnabled: user?.mfaEnabled ?? false };
+  }
+
   signMfa(sub: string): string {
     return this.jwt.sign({ sub, typ: 'mfa' }, { expiresIn: '5m', algorithm: 'RS256' });
   }

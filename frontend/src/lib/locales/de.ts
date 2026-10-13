@@ -165,6 +165,7 @@ export const de: Partial<Dict> = {
   'cameras.onvifPassPh': 'ONVIF-Passwort (nur Schreiben)',
   'cameras.saveOnvif': 'ONVIF speichern',
   'errors.siteForbidden': 'Zugriff für diesen Standort verweigert — Standort-ID in der Seitenleiste setzen.',
+  'errors.siteRejected': 'Dieser Standort wurde abgelehnt — unbekannter Standort oder keine Zugehörigkeit. Anderen Standort wählen.',
   'site.required': 'Standort-ID in der Seitenleiste setzen, um das Dashboard zu nutzen.',
   'auth.logout': 'Abmelden',
   'zones.closeHint': 'Doppelklick (oder Klick nahe dem ersten Punkt) zum Schließen der Form.',

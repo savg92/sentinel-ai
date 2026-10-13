@@ -44,6 +44,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { tr } = useLocale();
   const [siteId, setSiteId] = useState('');
+  const [sites, setSites] = useState<Array<{ id: string; org: string; name: string }>>([]);
 
   useEffect(() => {
     try {
@@ -51,6 +52,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     } catch {
       /* private mode */
     }
+    // Site roster is readable with auth alone — a picker beats pasting UUIDs.
+    api('/sites')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((d) => setSites(Array.isArray(d) ? d : []))
+      .catch(() => setSites([]));
   }, []);
 
   if (pathname.startsWith('/login')) {
@@ -100,7 +106,22 @@ export function AppShell({ children }: { children: ReactNode }) {
           <LanguageSwitch />
           <div>
             <div className="mb-1 text-xs font-medium text-muted-foreground">{tr('site.label')}</div>
-            <Input placeholder={tr('site.placeholder')} value={siteId} onChange={(e) => changeSite(e.target.value)} />
+            {sites.length > 0 ? (
+              <select
+                value={siteId}
+                onChange={(e) => changeSite(e.target.value)}
+                className="flex h-9 w-full rounded-md border border-border bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              >
+                <option value="">—</option>
+                {sites.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.org})
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <Input placeholder={tr('site.placeholder')} value={siteId} onChange={(e) => changeSite(e.target.value)} />
+            )}
           </div>
           <button
             onClick={async () => {
