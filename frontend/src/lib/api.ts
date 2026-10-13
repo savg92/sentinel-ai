@@ -4,9 +4,22 @@ let accessToken = '';
 
 export function setAccessToken(t: string) {
   accessToken = t;
+  try {
+    if (t) localStorage.setItem('sentinel-token', t);
+    else localStorage.removeItem('sentinel-token');
+  } catch {
+    /* private mode */
+  }
 }
 
 export function getAccessToken(): string {
+  if (!accessToken) {
+    try {
+      accessToken = localStorage.getItem('sentinel-token') ?? '';
+    } catch {
+      /* private mode */
+    }
+  }
   return accessToken;
 }
 

@@ -142,6 +142,10 @@ export const ops: Record<string, (ctx: Ctx, a: Args) => Promise<unknown>> = {
   audit_query: (ctx, a) => req(ctx, 'GET', `/audit-log${q({ user: a.user, action: a.action })}`),
   analytics_summary: (ctx) => req(ctx, 'GET', '/analytics/summary'),
   users_list: (ctx) => req(ctx, 'GET', '/users'),
+  users_create: (ctx, a) => {
+    need(a, 'name', 'password');
+    return req(ctx, 'POST', '/users', { username: a.name, password: a.password });
+  },
   users_delete: (ctx, a) => {
     need(a, 'id');
     return req(ctx, 'DELETE', `/users/${encodeURIComponent(a.id as string)}`);
@@ -213,6 +217,7 @@ export const cliIndex: Record<string, string> = {
   'audit-log': 'audit_query',
   'analytics summary': 'analytics_summary',
   'users list': 'users_list',
+  'users create': 'users_create',
   'users delete': 'users_delete',
   'users reset-mfa': 'users_reset_mfa',
   'users set-role': 'users_set_role',
@@ -271,6 +276,7 @@ export const TOOL_DESCRIPTIONS: Record<string, string> = {
   audit_query: 'Query the audit log',
   analytics_summary: 'Event volume trends and zone activity',
   users_list: 'List users with memberships',
+  users_create: 'Create a login-capable user',
   users_delete: 'Delete a user (destructive)',
   users_reset_mfa: 'Clear MFA enrollment (destructive)',
   users_set_role: 'Set a membership RBAC role',

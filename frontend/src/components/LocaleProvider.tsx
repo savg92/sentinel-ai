@@ -39,9 +39,13 @@ export function useLocale(): LocaleCtx {
 export function LanguageSwitch() {
   const { locale, setLocale, tr } = useLocale();
   return (
-    <label>
+    <label className="flex items-center gap-2 text-sm">
       {tr('locale.label')}{' '}
-      <select value={locale} onChange={(e) => setLocale(e.target.value as Locale)}>
+      <select
+        value={locale}
+        onChange={(e) => setLocale(e.target.value as Locale)}
+        className="flex h-8 rounded-md border border-border bg-transparent px-2 text-xs shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      >
         <option value="en">EN</option>
         <option value="es">ES</option>
         <option value="de">DE</option>

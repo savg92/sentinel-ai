@@ -1,8 +1,13 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { Upload } from 'lucide-react';
 import { api, getAccessToken } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
-import { LanguageSwitch, useLocale } from '../../../components/LocaleProvider';
+import { useLocale } from '../../../components/LocaleProvider';
+import { Badge } from '../../../components/ui/badge';
+import { Button } from '../../../components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card';
+import { Input } from '../../../components/ui/input';
 
 interface Recognition {
   id: string;
@@ -42,9 +47,16 @@ export default function FaceDetail({ params }: { params: { id: string } }) {
     if (!file) return;
     const form = new FormData();
     form.append('image', file);
+    const site = (() => {
+      try {
+        return localStorage.getItem('sentinel-site') ?? '';
+      } catch {
+        return '';
+      }
+    })();
     const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000/api/v1'}/faces/profiles/${params.id}/enroll`, {
       method: 'POST',
-      headers: getAccessToken() ? { Authorization: `Bearer ${getAccessToken()}` } : {},
+      headers: { ...(getAccessToken() ? { Authorization: `Bearer ${getAccessToken()}` } : {}), ...(site ? { 'X-Site-ID': site } : {}) },
       body: form,
       credentials: 'include',
     });
@@ -52,25 +64,41 @@ export default function FaceDetail({ params }: { params: { id: string } }) {
     refresh().catch(() => null);
   }
 
-  if (!history) return <main><p>{tr('faces.loading')}</p></main>;
+  if (!history) return <p className="text-sm text-muted-foreground">{tr('faces.loading')}</p>;
 
   return (
-    <main>
-      <LanguageSwitch />
-      <h1>{history.name} ({history.role})</h1>
-      <p>{tr('faces.historyLine', { first: history.firstSeen ? formatDate(locale, history.firstSeen) : '—', last: history.lastSeen ? formatDate(locale, history.lastSeen) : '—', count: history.visitCount })}</p>
-      <h2>{tr('faces.enrollTitle')}</h2>
-      <form onSubmit={enroll}>
-        <input type="file" accept="image/*" required />
-        <button type="submit">{tr('faces.uploadEnroll')}</button>
-      </form>
-      {msg && <p>{msg}</p>}
-      <h2>{tr('faces.recentTitle')}</h2>
-      <ul>
-        {history.recent.map((r) => (
-          <li key={r.id}>{formatDate(locale, r.createdAt)} — similarity {r.similarity?.toFixed(3) ?? '—'}</li>
-        ))}
-      </ul>
-    </main>
+    <div className="space-y-6">
+      <div className="flex items-center gap-3">
+        <h1 className="text-2xl font-bold tracking-tight">{history.name} ({history.role})</h1>
+        <Badge variant="secondary">{history.identityTier}</Badge>
+      </div>
+      <p className="text-sm text-muted-foreground">{tr('faces.historyLine', { first: history.firstSeen ? formatDate(locale, history.firstSeen) : '—', last: history.lastSeen ? formatDate(locale, history.lastSeen) : '—', count: history.visitCount })}</p>
+      <Card>
+        <CardHeader>
+          <CardTitle>{tr('faces.enrollTitle')}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={enroll} className="flex flex-wrap items-center gap-3">
+            <Input type="file" accept="image/*" required className="max-w-xs" />
+            <Button type="submit">
+              <Upload /> {tr('faces.uploadEnroll')}
+            </Button>
+          </form>
+          {msg && <p className="mt-3 text-sm text-muted-foreground">{msg}</p>}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>{tr('faces.recentTitle')}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ul className="space-y-2 text-sm">
+            {history.recent.map((r) => (
+              <li key={r.id}>{formatDate(locale, r.createdAt)} — similarity {r.similarity?.toFixed(3) ?? '—'}</li>
+            ))}
+          </ul>
+        </CardContent>
+      </Card>
+    </div>
   );
 }

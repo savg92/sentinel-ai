@@ -1,7 +1,12 @@
 'use client';
 import { useState } from 'react';
+import { KeyRound } from 'lucide-react';
 import { api } from '../../lib/api';
-import { LanguageSwitch, useLocale } from '../../components/LocaleProvider';
+import { useLocale } from '../../components/LocaleProvider';
+import { Button } from '../../components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
+import { Input } from '../../components/ui/input';
+import { Label } from '../../components/ui/label';
 
 export default function MfaPage() {
   const [secret, setSecret] = useState('');
@@ -35,28 +40,41 @@ export default function MfaPage() {
   }
 
   return (
-    <main>
-      <LanguageSwitch />
-      <h1>{tr('mfa.title')}</h1>
-      {enabled === true && <p>{tr('mfa.statusOn')}</p>}
-      {enabled === false && <p>{tr('mfa.statusOff')}</p>}
-      <button onClick={setup}>{tr('mfa.setup')}</button>
-      {secret && (
-        <>
-          <p>{tr('mfa.secretLabel')}: <code>{secret}</code></p>
-          <p>{tr('mfa.urlLabel')}: <code>{url}</code></p>
-        </>
-      )}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-        }}
-      >
-        <input placeholder={tr('auth.mfaPlaceholder')} value={code} onChange={(e) => setCode(e.target.value)} required inputMode="numeric" />
-        <button type="button" onClick={() => flip('enable')}>{tr('mfa.enable')}</button>{' '}
-        <button type="button" onClick={() => flip('disable')}>{tr('mfa.disable')}</button>
-      </form>
-      {msg && <p>{msg}</p>}
-    </main>
+    <div className="mx-auto max-w-xl space-y-6">
+      <h1 className="text-2xl font-bold tracking-tight">{tr('mfa.title')}</h1>
+      <Card>
+        <CardContent className="space-y-4 pt-6">
+          {enabled === true && <p className="text-sm">{tr('mfa.statusOn')}</p>}
+          {enabled === false && <p className="text-sm">{tr('mfa.statusOff')}</p>}
+          <Button variant="secondary" onClick={setup}>
+            <KeyRound /> {tr('mfa.setup')}
+          </Button>
+          {secret && (
+            <div className="space-y-2 text-sm">
+              <p>
+                {tr('mfa.secretLabel')}: <code className="rounded bg-muted px-1 py-0.5 font-mono">{secret}</code>
+              </p>
+              <p className="break-all">
+                {tr('mfa.urlLabel')}: <code className="rounded bg-muted px-1 py-0.5 font-mono">{url}</code>
+              </p>
+            </div>
+          )}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+            }}
+            className="flex flex-wrap items-end gap-3"
+          >
+            <div className="space-y-2">
+              <Label htmlFor="mfa-code">{tr('auth.mfaPlaceholder')}</Label>
+              <Input id="mfa-code" placeholder={tr('auth.mfaPlaceholder')} value={code} onChange={(e) => setCode(e.target.value)} required inputMode="numeric" />
+            </div>
+            <Button type="button" onClick={() => flip('enable')}>{tr('mfa.enable')}</Button>
+            <Button type="button" variant="destructive" onClick={() => flip('disable')}>{tr('mfa.disable')}</Button>
+          </form>
+          {msg && <p className="text-sm text-muted-foreground">{msg}</p>}
+        </CardContent>
+      </Card>
+    </div>
   );
 }

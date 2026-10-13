@@ -8,7 +8,7 @@ export function WebRTCPlayer({ cameraId, webrtcUrl, mjpegUrl }: { cameraId: stri
   const { tr } = useLocale();
   if (failed) {
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={mjpegUrl} alt={tr('player.mjpegAlt', { id: cameraId })} style={{ width: '100%' }} />;
+    return <img src={mjpegUrl} alt={tr('player.mjpegAlt', { id: cameraId })} className="w-full rounded-lg border border-border" />;
   }
   return (
     <video
@@ -18,7 +18,7 @@ export function WebRTCPlayer({ cameraId, webrtcUrl, mjpegUrl }: { cameraId: stri
       autoPlay
       muted
       playsInline
-      style={{ width: '100%' }}
+      className="w-full rounded-lg border border-border"
       onError={() => setFailed(true)}
     />
   );

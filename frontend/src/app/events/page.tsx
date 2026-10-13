@@ -2,7 +2,8 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { EventTimeline } from '../../components/EventTimeline';
-import { LanguageSwitch, useLocale } from '../../components/LocaleProvider';
+import { useLocale } from '../../components/LocaleProvider';
+import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import type { SentinelEvent } from '../../lib/socket';
 
 export default function EventsPage() {
@@ -15,10 +16,16 @@ export default function EventsPage() {
       .catch(() => setEvents([]));
   }, []);
   return (
-    <main>
-      <LanguageSwitch />
-      <h1>{tr('events.title')}</h1>
-      <EventTimeline events={events} />
-    </main>
+    <div className="space-y-6">
+      <h1 className="text-2xl font-bold tracking-tight">{tr('events.title')}</h1>
+      <Card>
+        <CardHeader>
+          <CardTitle>{tr('events.title')}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <EventTimeline events={events} />
+        </CardContent>
+      </Card>
+    </div>
   );
 }

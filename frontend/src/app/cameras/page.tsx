@@ -1,7 +1,12 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { Plus } from 'lucide-react';
 import { api } from '../../lib/api';
-import { LanguageSwitch, useLocale } from '../../components/LocaleProvider';
+import { useLocale } from '../../components/LocaleProvider';
+import { Button } from '../../components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
+import { Input } from '../../components/ui/input';
+import { Label } from '../../components/ui/label';
 
 interface Camera {
   id: string;
@@ -37,31 +42,58 @@ export default function CamerasPage() {
   }
 
   return (
-    <main>
-      <LanguageSwitch />
-      <h1>{tr('cameras.title')}</h1>
-      <ul>
-        {cameras.map((c) => (
-          <li key={c.id}>
-            <a href={`/cameras/${c.id}`}>{c.name}</a> ({c.sourceType})
-          </li>
-        ))}
-      </ul>
-      <h2>{tr('cameras.addTitle')}</h2>
-      <form onSubmit={add}>
-        <input placeholder={tr('cameras.namePh')} value={name} onChange={(e) => setName(e.target.value)} required />
-        <input placeholder={tr('cameras.rtspPh')} value={rtspUrl} onChange={(e) => setRtspUrl(e.target.value)} required />
-        <label>
-          {tr('cameras.sourceLabel')}{' '}
-          <select value={sourceType} onChange={(e) => setSourceType(e.target.value)}>
-            <option value="rtsp">{tr('cameras.sourceRtsp')}</option>
-            <option value="onvif">{tr('cameras.sourceOnvif')}</option>
-            <option value="usb">{tr('cameras.sourceUsb')}</option>
-            <option value="thermal">{tr('cameras.sourceThermal')}</option>
-          </select>
-        </label>
-        <button type="submit">{tr('cameras.add')}</button>
-      </form>
-    </main>
+    <div className="space-y-6">
+      <h1 className="text-2xl font-bold tracking-tight">{tr('cameras.title')}</h1>
+      <Card>
+        <CardContent className="pt-6">
+          <ul className="divide-y divide-border">
+            {cameras.map((c) => (
+              <li key={c.id} className="flex items-center justify-between py-3">
+                <a href={`/cameras/${c.id}`} className="font-medium text-primary underline-offset-4 hover:underline">
+                  {c.name}
+                </a>
+                <span className="text-sm text-muted-foreground">({c.sourceType})</span>
+              </li>
+            ))}
+          </ul>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>{tr('cameras.addTitle')}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={add} className="grid gap-4 md:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="cam-name">{tr('cameras.namePh')}</Label>
+              <Input id="cam-name" placeholder={tr('cameras.namePh')} value={name} onChange={(e) => setName(e.target.value)} required />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="cam-rtsp">RTSP</Label>
+              <Input id="cam-rtsp" placeholder={tr('cameras.rtspPh')} value={rtspUrl} onChange={(e) => setRtspUrl(e.target.value)} required />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="cam-source">{tr('cameras.sourceLabel')}</Label>
+              <select
+                id="cam-source"
+                value={sourceType}
+                onChange={(e) => setSourceType(e.target.value)}
+                className="flex h-9 w-full rounded-md border border-border bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              >
+                <option value="rtsp">{tr('cameras.sourceRtsp')}</option>
+                <option value="onvif">{tr('cameras.sourceOnvif')}</option>
+                <option value="usb">{tr('cameras.sourceUsb')}</option>
+                <option value="thermal">{tr('cameras.sourceThermal')}</option>
+              </select>
+            </div>
+            <div className="flex items-end">
+              <Button type="submit">
+                <Plus /> {tr('cameras.add')}
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+    </div>
   );
 }

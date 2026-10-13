@@ -1,7 +1,12 @@
 'use client';
 import { useState } from 'react';
+import { LogIn } from 'lucide-react';
 import { api, setAccessToken } from '../../lib/api';
 import { LanguageSwitch, useLocale } from '../../components/LocaleProvider';
+import { Button } from '../../components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
+import { Input } from '../../components/ui/input';
+import { Label } from '../../components/ui/label';
 
 export default function LoginPage() {
   const [username, setUsername] = useState('');
@@ -44,22 +49,41 @@ export default function LoginPage() {
   }
 
   return (
-    <main>
-      <LanguageSwitch />
-      <h1>{tr('auth.title')}</h1>
-      {!mfaToken ? (
-        <form onSubmit={submit}>
-          <input placeholder={tr('auth.username')} value={username} onChange={(e) => setUsername(e.target.value)} required />
-          <input placeholder={tr('auth.password')} type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-          <button type="submit">{tr('auth.submit')}</button>
-        </form>
-      ) : (
-        <form onSubmit={submitMfa}>
-          <input placeholder={tr('auth.mfaPlaceholder')} value={mfaCode} onChange={(e) => setMfaCode(e.target.value)} required inputMode="numeric" />
-          <button type="submit">{tr('auth.mfaSubmit')}</button>
-        </form>
-      )}
-      <p>{msg}</p>
-    </main>
+    <div className="mx-auto flex min-h-[60vh] max-w-md flex-col justify-center gap-4">
+      <div className="flex justify-end">
+        <LanguageSwitch />
+      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>{tr('auth.title')}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {!mfaToken ? (
+            <form onSubmit={submit} className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="username">{tr('auth.username')}</Label>
+                <Input id="username" placeholder={tr('auth.username')} value={username} onChange={(e) => setUsername(e.target.value)} required />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="password">{tr('auth.password')}</Label>
+                <Input id="password" placeholder={tr('auth.password')} type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+              </div>
+              <Button type="submit" className="w-full">
+                <LogIn /> {tr('auth.submit')}
+              </Button>
+            </form>
+          ) : (
+            <form onSubmit={submitMfa} className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="mfa">{tr('auth.mfaPlaceholder')}</Label>
+                <Input id="mfa" placeholder={tr('auth.mfaPlaceholder')} value={mfaCode} onChange={(e) => setMfaCode(e.target.value)} required inputMode="numeric" />
+              </div>
+              <Button type="submit" className="w-full">{tr('auth.mfaSubmit')}</Button>
+            </form>
+          )}
+          {msg && <p className="text-sm text-muted-foreground">{msg}</p>}
+        </CardContent>
+      </Card>
+    </div>
   );
 }

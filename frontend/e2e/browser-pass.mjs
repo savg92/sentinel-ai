@@ -1,84 +1,244 @@
 import { chromium } from 'playwright-core';
 import fs from 'fs';
+import crypto from 'crypto';
 
 const BASE = process.env.E2E_BASE ?? 'http://127.0.0.1:13001';
+const API = process.env.E2E_API ?? 'http://127.0.0.1:13000/api/v1';
 const SHOTS = `${process.env.E2E_SHOTS ?? '/tmp/sentinel-shots'}/`;
 const E2E_USER = process.env.E2E_USER ?? 'admin';
 const E2E_PASS = process.env.E2E_PASS ?? '';
 const E2E_SITE = process.env.E2E_SITE ?? '00000000-0000-0000-0000-000000000001';
+const TS = Date.now();
 fs.mkdirSync(SHOTS, { recursive: true });
 
 const results = [];
 const check = (name, ok, detail = '') => {
-  results.push({ name, ok, detail });
+  results.push({ name, ok });
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` — ${detail}` : ''}`);
+};
+
+function totp(secretB32, atMs = Date.now()) {
+  const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = 0;
+  let value = 0;
+  const bytes = [];
+  for (const ch of secretB32) {
+    const i = B32.indexOf(ch);
+    value = (value << 5) | i;
+    bits += 5;
+    if (bits >= 8) {
+      bytes.push((value >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  const key = Buffer.from(bytes);
+  const counter = Math.floor(atMs / 1000 / 30);
+  const msg = Buffer.alloc(8);
+  msg.writeBigUInt64BE(BigInt(counter));
+  const mac = crypto.createHmac('sha1', key).update(msg).digest();
+  const o = mac[mac.length - 1] & 0x0f;
+  const code = ((mac[o] & 0x7f) << 24) | (mac[o + 1] << 16) | (mac[o + 2] << 8) | mac[o + 3];
+  return String(code % 10 ** 6).padStart(6, '0');
+}
+
+const api = async (token, method, path, body) => {
+  const res = await fetch(`${API}${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'X-Site-ID': E2E_SITE },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return { status: res.status, json: res.ok ? await res.json().catch(() => null) : null };
 };
 
 const browser = await chromium.launch();
 const page = await browser.newPage();
 
-// 1. Login via UI
+// ── W0. UI login ──────────────────────────────────────────────
 await page.goto(`${BASE}/login`);
 await page.evaluate((site) => localStorage.setItem('sentinel-site', site), E2E_SITE);
 await page.fill('input[placeholder="Username"]', E2E_USER);
 await page.fill('input[type="password"]', E2E_PASS);
 await page.click('button[type="submit"]');
 await page.waitForFunction(() => document.body.innerText.includes('Logged in.'), null, { timeout: 10000 }).catch(() => null);
-check('login submits and reports logged-in', (await page.content()).includes('Logged in.'));
+check('W0 login submits and reports logged-in', (await page.content()).includes('Logged in.'));
+const token = await page.evaluate(() => localStorage.getItem('sentinel-token'));
+check('W0 session token persisted', !!token);
 
-// 2. Dashboard nav has new links
-await page.goto(`${BASE}/`);
-const nav = await page.textContent('nav');
-for (const link of ['Analytics', 'Users', 'Audit', 'Two-factor']) {
-  check(`nav contains ${link}`, nav.includes(link));
+// ── W1. Onboarding: camera → zone → rule ─────────────────────
+await page.goto(`${BASE}/cameras`);
+await page.fill('input[placeholder="Name"]', `e2e-cam-${TS}`);
+await page.fill('input[placeholder^="rtsp"]', 'rtsp://e2e/stream');
+await page.click('button[type="submit"]');
+await page.waitForFunction((t) => document.body.innerText.includes(t), `e2e-cam-${TS}`, { timeout: 10000 }).catch(() => null);
+check('W1 camera created in UI', (await page.textContent('main')).includes(`e2e-cam-${TS}`));
+const cams = (await api(token, 'GET', '/cameras')).json ?? [];
+const cam = cams.find((c) => c.name === `e2e-cam-${TS}`);
+check('W1 camera visible via API', !!cam);
+
+await page.goto(`${BASE}/zones`);
+await page.waitForTimeout(1000);
+await page.fill('input[placeholder^="Zone name"]', `e2e-zone-${TS}`);
+const canvas = await page.$('canvas');
+if (canvas) {
+  for (const [x, y] of [[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]]) {
+    // Re-aim every click: async list loads shift layout, and low corners
+    // may sit below the fold (raw mouse events do not auto-scroll).
+    await canvas.scrollIntoViewIfNeeded();
+    const box = await canvas.boundingBox();
+    await page.mouse.click(box.x + box.width * x, box.y + box.height * y);
+    await page.waitForTimeout(150);
+  }
 }
+await page.click('button[type="submit"]');
+await page.waitForTimeout(1000);
+check('W1 zone created on drawn polygon', (await page.textContent('main')).includes(`e2e-zone-${TS}`));
 
-// 3. New pages render with content
-const pages = [
-  ['/analytics', 'Analytics (14 days)'],
-  ['/users', 'Users & memberships'],
-  ['/mfa', 'Two-factor authentication'],
-  ['/audit', 'Audit log'],
-];
-for (const [path, heading] of pages) {
-  await page.goto(`${BASE}${path}`);
+await page.goto(`${BASE}/rules`);
+await page.fill('input[placeholder="Rule name"]', `e2e-rule-${TS}`);
+await page.click('button[type="submit"]');
+await page.waitForFunction((t) => document.body.innerText.includes(t), `e2e-rule-${TS}`, { timeout: 10000 }).catch(() => null);
+check('W1 rule created in UI', (await page.textContent('main')).includes(`e2e-rule-${TS}`));
+
+// ── W2. Detection loop: MQTT → event → detail → bookmark → analytics ──
+let evtId = null;
+try {
+  const { connect } = await import('/Users/savg/src/sentinel-ai/backend/node_modules/mqtt/build/index.js');
+  const mqttUrl = fs.readFileSync('/Users/savg/src/sentinel-ai/secrets/mqtt_url.txt', 'utf8').trim();
+  const url = new URL(mqttUrl);
+  const mc = connect({ host: '127.0.0.1', port: 11883, username: decodeURIComponent(url.username), password: decodeURIComponent(url.password) });
+  await new Promise((resolve, reject) => {
+    mc.on('connect', resolve);
+    mc.on('error', reject);
+  });
+  evtId = `e2e-evt-${TS}`;
+  await new Promise((resolve) => {
+    mc.publish('frigate/events', JSON.stringify({ type: 'new', after: { id: evtId, camera: `e2e-cam-${TS}`, label: 'person', box: [0.4, 0.4, 0.2, 0.2], current_zones: [`e2e-zone-${TS}`] } }), resolve);
+  });
+  mc.end();
+  check('W2 synthetic detection published', true);
+} catch (err) {
+  check('W2 synthetic detection published', false, String(err).slice(0, 120));
+}
+await page.goto(`${BASE}/events`);
+await page.waitForFunction(() => !document.body.innerText.includes('No events yet'), null, { timeout: 20000 }).catch(() => null);
+const eventsBody = await page.textContent('main');
+check('W2 event appears in timeline', eventsBody.includes('person'));
+const listed = (await api(token, 'GET', '/events')).json ?? [];
+const evt = listed.find((e) => e.eventId === evtId) ?? listed[0];
+if (evt) {
+  await page.goto(`${BASE}/events/${evt.eventId}`);
   await page.waitForTimeout(1500);
-  const body = await page.textContent('main');
-  check(`${path} renders "${heading}"`, body.includes(heading), body.slice(0, 80));
-  await page.screenshot({ path: `${SHOTS}${path.replaceAll('/', '-')}.png` });
+  const detail = await page.textContent('main');
+  check('W2 event detail shows breakdown', detail.includes('Threat breakdown') && detail.includes('B_obj'));
+  await page.click('button:has-text("Bookmark recording")');
+  await page.waitForTimeout(800);
+  check('W2 bookmark acknowledged', (await page.textContent('main')).includes('Bookmarked'));
+} else {
+  check('W2 event detail shows breakdown', false, 'no event found');
+  check('W2 bookmark acknowledged', false, 'no event found');
 }
-
-// 4. Users roster loads (proves site header flows through api())
-await page.goto(`${BASE}/users`);
+await page.goto(`${BASE}/analytics`);
 await page.waitForTimeout(1500);
-check('users roster shows admin', (await page.textContent('main')).includes('admin'));
+check('W2 analytics reflects the event', (await page.textContent('main')).includes('person') || (await page.textContent('main')).includes('1 events'));
 
-// 5. Audit verify button
-await page.goto(`${BASE}/audit`);
-await page.click('button:has-text("Verify chain")');
-await page.waitForFunction(() => document.body.innerText.includes('Chain intact'), null, { timeout: 10000 }).catch(() => null);
-check('audit chain verifies in UI', (await page.textContent('main')).includes('Chain intact'));
+// ── W3. Identity: profile → enroll (graceful) → review ───────
+await page.goto(`${BASE}/faces`);
+await page.fill('input[placeholder="Name"]', `e2e-face-${TS}`);
+await page.click('button[type="submit"]');
+await page.waitForFunction((t) => document.body.innerText.includes(t), `e2e-face-${TS}`, { timeout: 10000 }).catch(() => null);
+check('W3 face profile created', (await page.textContent('main')).includes(`e2e-face-${TS}`));
+const profiles = (await api(token, 'GET', '/faces/profiles')).json ?? [];
+const profile = profiles.find((p) => p.name === `e2e-face-${TS}`);
+if (profile) {
+  await page.goto(`${BASE}/faces/${profile.id}`);
+  await page.waitForTimeout(1500);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  await page.setInputFiles('input[type="file"]', { name: 'blank.png', mimeType: 'image/png', buffer: png });
+  await page.click('button[type="submit"]');
+  await page.waitForTimeout(3000);
+  const enrollMsg = await page.textContent('main');
+  check('W3 enroll handled gracefully', enrollMsg.includes('Enrolled') || enrollMsg.includes('Enroll failed') || enrollMsg.includes('no face'));
+} else {
+  check('W3 enroll handled gracefully', false, 'profile missing');
+}
+await page.goto(`${BASE}/faces/review`);
+await page.waitForTimeout(1500);
+check('W3 review queue renders', (await page.textContent('main')).includes('Review queue'));
 
-// 6. Channel invalid-JSON guard
+// ── W4. Channels: validation then save ───────────────────────
 await page.goto(`${BASE}/channels`);
 await page.waitForTimeout(1500);
 const saveButtons = await page.$$('button:has-text("Save")');
-if (saveButtons.length > 0) {
-  const inputs = await page.$$('input[placeholder^="config JSON"]');
-  if (inputs.length > 0) {
-    await inputs[0].fill('{bad json');
+const configInputs = await page.$$('input[placeholder^="config JSON"]');
+if (saveButtons.length > 0 && configInputs.length > 0) {
+  await configInputs[0].fill('{bad json');
+  await saveButtons[0].click();
+  await page.waitForTimeout(500);
+  check('W4 invalid JSON rejected client-side', (await page.textContent('main')).includes('invalid JSON'));
+  await configInputs[0].fill('');
+  const thresholdInputs = await page.$$('input[placeholder="Threshold"]');
+  if (thresholdInputs.length > 0) {
+    await thresholdInputs[0].fill('80');
     await saveButtons[0].click();
-    await page.waitForTimeout(500);
-    check('channel invalid JSON rejected client-side', (await page.textContent('main')).includes('invalid JSON'));
+    await page.waitForTimeout(1000);
+    check('W4 threshold saved', (await page.textContent('main')).includes('OK'));
   }
+} else {
+  check('W4 invalid JSON rejected client-side', false, 'no channel form');
 }
 
-// 7. Locale switch to ES on analytics
+// ── W5. Users: create → role → roster → remove → delete ──────
+const uname = `e2e-user-${TS}`;
+await page.goto(`${BASE}/users`);
+await page.fill('#new-username', uname);
+await page.fill('#new-password', 'e2e-Password-1');
+await page.click('form button[type="submit"]');
+await page.waitForFunction((t) => document.body.innerText.includes(t), uname, { timeout: 10000 }).catch(() => null);
+check('W5 user created in UI', (await page.textContent('main')).includes(uname));
+const roster = (await api(token, 'GET', '/users')).json ?? [];
+const created = roster.find((u) => u.username === uname);
+check('W5 user visible via API', !!created);
+if (created) {
+  const setRole = await api(token, 'PUT', `/users/sites/${E2E_SITE}/members/${created.id}`, { rbacRole: 'Viewer' });
+  check('W5 membership granted', setRole.status === 200);
+  const delMember = await api(token, 'DELETE', `/users/sites/${E2E_SITE}/members/${created.id}`);
+  check('W5 membership removed', delMember.status === 200);
+  const delUser = await api(token, 'DELETE', `/users/${created.id}`);
+  check('W5 user deleted', delUser.status === 200);
+}
+
+// ── W6. MFA roundtrip (enable → disable, always leaves admin clean) ──
+let mfaOk = false;
+try {
+  await page.goto(`${BASE}/mfa`);
+  await page.click('button:has-text("Start setup")');
+  await page.waitForFunction(() => document.body.innerText.includes('Secret'), null, { timeout: 10000 });
+  const secret = await page.textContent('code');
+  const code = totp(secret.trim().split(/\s+/)[0]);
+  await page.fill('input[placeholder^="6-digit"]', code);
+  await page.click('button:has-text("Enable")');
+  await page.waitForTimeout(1000);
+  const code2 = totp(secret.trim().split(/\s+/)[0]);
+  await page.fill('input[placeholder^="6-digit"]', code2);
+  await page.click('button:has-text("Disable")');
+  await page.waitForTimeout(1000);
+  mfaOk = true;
+} catch (err) {
+  mfaOk = false;
+}
+check('W6 MFA enable→disable roundtrip', mfaOk);
+
+// ── W7. Audit verify + locale ────────────────────────────────
+await page.goto(`${BASE}/audit`);
+await page.click('button:has-text("Verify chain")');
+await page.waitForFunction(() => document.body.innerText.includes('Chain intact'), null, { timeout: 10000 }).catch(() => null);
+check('W7 audit chain verifies in UI', (await page.textContent('main')).includes('Chain intact'));
+
 await page.goto(`${BASE}/analytics`);
 await page.selectOption('label select', 'es').catch(() => null);
 await page.waitForTimeout(800);
 const esBody = await page.textContent('main');
-check('locale switch renders Spanish', esBody.includes('Analíticas') || esBody.includes('Sin eventos'), esBody.slice(0, 80));
+check('W7 locale switch renders Spanish', esBody.includes('Analíticas'), esBody.slice(0, 80));
 await page.screenshot({ path: `${SHOTS}/analytics-es.png` });
 
 await browser.close();

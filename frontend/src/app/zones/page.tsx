@@ -1,8 +1,14 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { ZoneEditor, type Point } from '../../components/ZoneEditor';
-import { LanguageSwitch, useLocale } from '../../components/LocaleProvider';
+import { useLocale } from '../../components/LocaleProvider';
+import { Badge } from '../../components/ui/badge';
+import { Button } from '../../components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
+import { Input } from '../../components/ui/input';
+import { Label } from '../../components/ui/label';
 
 interface Camera {
   id: string;
@@ -65,32 +71,60 @@ export default function ZonesPage() {
   }
 
   return (
-    <main>
-      <LanguageSwitch />
-      <h1>{tr('zones.title')}</h1>
-      <label>
-        Camera:{' '}
-        <select value={cameraId} onChange={(e) => setCameraId(e.target.value)}>
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold tracking-tight">{tr('zones.title')}</h1>
+        <select
+          value={cameraId}
+          onChange={(e) => setCameraId(e.target.value)}
+          className="flex h-9 rounded-md border border-border bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        >
           {cameras.map((c) => (
             <option key={c.id} value={c.id}>{c.name}</option>
           ))}
         </select>
-      </label>
-      <ul>
-        {zones.map((z) => (
-          <li key={z.id}>
-            {z.name} — ×{z.threatMultiplier} ({z.polygonCoords.length} pts){' '}
-            <button onClick={() => remove(z.id)}>{tr('zones.delete')}</button>
-          </li>
-        ))}
-      </ul>
-      <h2>{tr('zones.newTitle')}</h2>
-      <form onSubmit={create}>
-        <input placeholder={tr('zones.namePh')} value={name} onChange={(e) => setName(e.target.value)} required />
-        <input placeholder={tr('zones.multPh')} value={multiplier} onChange={(e) => setMultiplier(e.target.value)} />
-        <ZoneEditor value={polygon} onChange={setPolygon} />
-        <button type="submit" disabled={polygon.length < 3 || !name}>{tr('zones.create')}</button>
-      </form>
-    </main>
+      </div>
+      <Card>
+        <CardContent className="pt-6">
+          <ul className="divide-y divide-border">
+            {zones.map((z) => (
+              <li key={z.id} className="flex items-center justify-between py-3">
+                <span className="flex items-center gap-2">
+                  <span className="font-medium">{z.name}</span>
+                  <Badge variant="secondary">×{z.threatMultiplier}</Badge>
+                  <span className="text-sm text-muted-foreground">({z.polygonCoords.length} pts)</span>
+                </span>
+                <Button variant="ghost" size="sm" onClick={() => remove(z.id)}>
+                  <Trash2 /> {tr('zones.delete')}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>{tr('zones.newTitle')}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={create} className="space-y-4">
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="zone-name">{tr('zones.namePh')}</Label>
+                <Input id="zone-name" placeholder={tr('zones.namePh')} value={name} onChange={(e) => setName(e.target.value)} required />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="zone-mult">{tr('zones.multPh')}</Label>
+                <Input id="zone-mult" placeholder={tr('zones.multPh')} value={multiplier} onChange={(e) => setMultiplier(e.target.value)} />
+              </div>
+            </div>
+            <ZoneEditor value={polygon} onChange={setPolygon} />
+            <Button type="submit" disabled={polygon.length < 3 || !name}>
+              <Plus /> {tr('zones.create')}
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
+    </div>
   );
 }

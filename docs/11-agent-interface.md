@@ -103,6 +103,7 @@ Management commands mirror `06-api-spec.md` §§1.2–1.4, §1.6 (profiles), and
   - `sentinel faces delete <id> --site <site-id> --confirm` — remove a profile and its enrolled embeddings (mirrors `DELETE /faces/profiles/:id`).
 - `users` and `sites` (mirror §1.1 user/site rows, FR-MT-01):
   - `sentinel users list --site <site-id>` — roster with memberships (mirrors `GET /users`).
+  - `sentinel users create --name <username> --password <secret> --site <site-id>` — create a login-capable user (mirrors `POST /users`).
   - `sentinel users delete <id> --site <site-id> --confirm` (mirrors `DELETE /users/:id`).
   - `sentinel users reset-mfa <id> --site <site-id> --confirm` — lockout recovery (mirrors `POST /users/:id/reset-mfa`).
   - `sentinel users set-role --user <id> --role <Owner|Site-Admin|Operator|Viewer> --site <site-id>` (mirrors `PUT /users/sites/:siteId/members/:userId`).
@@ -186,7 +187,7 @@ Every command (§§2–4) and tool (§5) maps to exactly one `06-api-spec.md` en
 | `storage-estimate` | `sentinel_system_storage_estimate` | `GET /cameras/:id/storage-estimate` (§1.2) | FR-MT-03 / US-MT-02 |
 | `audit-log` | `sentinel_audit_query` | `GET /audit-log` (§1.1) | FR-MT-04 / US-MT-04 |
 | `analytics summary` | `sentinel_analytics_summary` | `GET /analytics/summary` (§1.5) | FR-MT-03 / US-MT-02, US-MT-03 |
-| `users list/delete/reset-mfa/set-role/remove-member` | `sentinel_users_list/delete/reset_mfa/set_role/remove_member` | `GET`/`DELETE /users`, `POST /users/:id/reset-mfa`, `PUT`/`DELETE /users/sites/:siteId/members/:userId` (§1.1) | FR-MT-01, FR-MT-02 / US-MT-01 |
+| `users list/create/delete/reset-mfa/set-role/remove-member` | `sentinel_users_list/create/delete/reset_mfa/set_role/remove_member` | `GET`/`POST`/`DELETE /users`, `POST /users/:id/reset-mfa`, `PUT`/`DELETE /users/sites/:siteId/members/:userId` (§1.1) | FR-MT-01, FR-MT-02 / US-MT-01 |
 | `sites list/create/invite` | `sentinel_sites_list/create/invite` | `GET`/`POST /sites`, `POST /sites/invite` (§1.1) | FR-MT-01 / US-MT-01 |
 
 Grouped rows expand to the full per-verb commands and tools: cameras list, cameras create, cameras update, cameras remove (`sentinel_cameras_list`, `sentinel_cameras_create`, `sentinel_cameras_update`, `sentinel_cameras_remove`); zones list, zones create, zones update, zones remove (`sentinel_zones_list`, `sentinel_zones_create`, `sentinel_zones_update`, `sentinel_zones_remove`); rules list, rules create, rules update, rules enable, rules disable, rules remove (`sentinel_rules_list`, `sentinel_rules_create`, `sentinel_rules_update`, `sentinel_rules_enable`, `sentinel_rules_disable`, `sentinel_rules_remove`); channels list, channels configure, channels test (`sentinel_channels_list`, `sentinel_channels_configure`, `sentinel_channels_test`).

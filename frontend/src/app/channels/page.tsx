@@ -1,7 +1,13 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { Save } from 'lucide-react';
 import { api } from '../../lib/api';
-import { LanguageSwitch, useLocale } from '../../components/LocaleProvider';
+import { useLocale } from '../../components/LocaleProvider';
+import { Button } from '../../components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
+import { Input } from '../../components/ui/input';
+import { Label } from '../../components/ui/label';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 
 interface ChannelState {
   channel: string;
@@ -61,45 +67,74 @@ export default function ChannelsPage() {
   }
 
   return (
-    <main>
-      <LanguageSwitch />
-      <h1>{tr('channels.title')}</h1>
-      <p>{tr('channels.note')}</p>
-      <ul>
-        {channels.map((c) => (
-          <li key={c.channel}>
-            <strong>{tr('channels.row', { channel: c.channel, state: c.enabled ? tr('channels.stateOn') : tr('channels.stateOff'), threshold: c.threshold, cfg: c.configured ? tr('channels.configured') : tr('channels.notConfigured') })}</strong>{' '}
-            <button onClick={() => toggle(c)}>{c.enabled ? tr('channels.disable') : tr('channels.enable')}</button>{' '}
-            <button onClick={() => test(c.channel)}>{tr('channels.testSend')}</button>
-            <div>
-              <input
-                placeholder={tr('channels.threshold')}
-                value={thresholds[c.channel] ?? String(c.threshold)}
-                onChange={(e) => setThresholds((t) => ({ ...t, [c.channel]: e.target.value }))}
-                inputMode="numeric"
-                style={{ width: 90 }}
-              />{' '}
-              <input
-                placeholder={tr('channels.configPh')}
-                value={configs[c.channel] ?? ''}
-                onChange={(e) => setConfigs((t) => ({ ...t, [c.channel]: e.target.value }))}
-                style={{ width: 320 }}
-              />{' '}
-              <label>
-                {tr('channels.localeLabel')}{' '}
-                <select value={locales[c.channel] ?? ''} onChange={(e) => setLocales((t) => ({ ...t, [c.channel]: e.target.value }))}>
-                  <option value="">en</option>
-                  <option value="en">en</option>
-                  <option value="es">es</option>
-                  <option value="de">de</option>
-                </select>
-              </label>{' '}
-              <button onClick={() => save(c)}>{tr('channels.save')}</button>
-            </div>
-          </li>
-        ))}
-      </ul>
-      {result && <p>{result}</p>}
-    </main>
+    <div className="space-y-6">
+      <h1 className="text-2xl font-bold tracking-tight">{tr('channels.title')}</h1>
+      <p className="text-sm text-muted-foreground">{tr('channels.note')}</p>
+      <Card>
+        <CardContent className="pt-6">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Channel</TableHead>
+                <TableHead>State</TableHead>
+                <TableHead>{tr('channels.threshold')}</TableHead>
+                <TableHead>Config</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {channels.map((c) => (
+                <TableRow key={c.channel}>
+                  <TableCell className="font-medium">{c.channel}</TableCell>
+                  <TableCell>{c.enabled ? tr('channels.stateOn') : tr('channels.stateOff')}</TableCell>
+                  <TableCell>
+                    <Input
+                      placeholder={tr('channels.threshold')}
+                      value={thresholds[c.channel] ?? String(c.threshold)}
+                      onChange={(e) => setThresholds((t) => ({ ...t, [c.channel]: e.target.value }))}
+                      inputMode="numeric"
+                      className="w-24"
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex flex-col gap-2">
+                      <Input
+                        placeholder={tr('channels.configPh')}
+                        value={configs[c.channel] ?? ''}
+                        onChange={(e) => setConfigs((t) => ({ ...t, [c.channel]: e.target.value }))}
+                        className="w-72"
+                      />
+                      <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                        {tr('channels.localeLabel')}
+                        <select
+                          value={locales[c.channel] ?? ''}
+                          onChange={(e) => setLocales((t) => ({ ...t, [c.channel]: e.target.value }))}
+                          className="flex h-8 rounded-md border border-border bg-transparent px-2 text-xs"
+                        >
+                          <option value="">en</option>
+                          <option value="en">en</option>
+                          <option value="es">es</option>
+                          <option value="de">de</option>
+                        </select>
+                      </label>
+                    </div>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex justify-end gap-2">
+                      <Button variant="outline" size="sm" onClick={() => toggle(c)}>{c.enabled ? tr('channels.disable') : tr('channels.enable')}</Button>
+                      <Button variant="secondary" size="sm" onClick={() => test(c.channel)}>{tr('channels.testSend')}</Button>
+                      <Button size="sm" onClick={() => save(c)}>
+                        <Save /> {tr('channels.save')}
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+      {result && <p className="text-sm text-muted-foreground">{result}</p>}
+    </div>
   );
 }

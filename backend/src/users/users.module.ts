@@ -1,7 +1,9 @@
 import { BadRequestException, Body, Controller, Delete, Get, Injectable, Inject, Module, Optional, Param, Post, Put } from '@nestjs/common';
-import { IsString } from 'class-validator';
+import { IsString, MinLength } from 'class-validator';
 import { AuditService } from '../audit/audit.module';
 import { AuditModule } from '../audit/audit.module';
+import { AuthModule } from '../auth/auth.module';
+import { AuthService } from '../auth/auth.service';
 import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
 import { DbModule } from '../db/db.module';
@@ -13,11 +15,26 @@ const RBAC_ROLES = Object.keys(ROLE_CAPABILITIES);
 
 @Injectable()
 export class UsersService {
-  constructor(@Optional() @Inject(PRISMA) private readonly prisma: Prisma) {}
+  constructor(
+    @Optional() @Inject(PRISMA) private readonly prisma: Prisma,
+    @Optional() private readonly auth?: AuthService,
+  ) {}
 
   private requireDb() {
     if (!this.prisma) throw new Error('user management requires Postgres');
     return this.prisma;
+  }
+
+  /** Create a login-capable user (FR-MT-01); memberships are granted separately. */
+  async create(username: string, password: string) {
+    const prisma = this.requireDb();
+    if (!this.auth) throw new Error('user creation requires auth service');
+    const exists = await prisma.user.findUnique({ where: { username } });
+    if (exists) throw new BadRequestException('username taken');
+    const user = await prisma.user.create({
+      data: { username, passwordHash: await this.auth.hash(password), role: 'admin' },
+    });
+    return { id: user.id, username: user.username, mfaEnabled: false, createdAt: user.createdAt.toISOString(), memberships: [] };
   }
 
   /** Roster with per-site memberships; password hashes never leave this service. */
@@ -70,6 +87,11 @@ class MemberRoleDto {
   @IsString() rbacRole!: string;
 }
 
+class CreateUserDto {
+  @IsString() username!: string;
+  @IsString() @MinLength(8) password!: string;
+}
+
 @Controller('users')
 export class UsersController {
   constructor(
@@ -81,6 +103,14 @@ export class UsersController {
   @RequireCapability('users.manage')
   list() {
     return this.users.list();
+  }
+
+  @Post()
+  @RequireCapability('users.manage')
+  async create(@SiteId() siteId: string, @Body() dto: CreateUserDto) {
+    const user = await this.users.create(dto.username, dto.password);
+    this.audit.record('user.create', 'user', undefined, siteId);
+    return user;
   }
 
   @Delete(':id')
@@ -118,5 +148,5 @@ export class UsersController {
   }
 }
 
-@Module({ imports: [DbModule, AuditModule], controllers: [UsersController], providers: [UsersService], exports: [UsersService] })
+@Module({ imports: [DbModule, AuditModule, AuthModule], controllers: [UsersController], providers: [UsersService], exports: [UsersService] })
 export class UsersModule {}

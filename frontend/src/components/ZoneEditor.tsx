@@ -1,11 +1,12 @@
 'use client';
 import { useState } from 'react';
 import { useLocale } from './LocaleProvider';
+import { Button } from './ui/button';
 
 export type Point = [number, number];
 
 /** Click-to-draw polygon editor over a 640x360 canvas (FR-RES-01). Coordinates are normalized 0-1. */
-export function ZoneEditor({ value, onChange }: { value: Point[]; onChange: (p: Point[]) => void }) {
+export function ZoneEditor({ value, onChange }: { value: Point[]; onChange: React.Dispatch<React.SetStateAction<Point[]>> }) {
   const [hover, setHover] = useState<Point | null>(null);
   const { tr } = useLocale();
   const W = 640;
@@ -42,20 +43,23 @@ export function ZoneEditor({ value, onChange }: { value: Point[]; onChange: (p: 
   }
 
   return (
-    <div>
+    <div className="space-y-3">
       <canvas
         width={W}
         height={H}
-        style={{ width: '100%', cursor: 'crosshair' }}
+        className="w-full cursor-crosshair rounded-lg border border-border"
         ref={draw}
-        onClick={(e) => onChange([...value, pos(e)])}
+        onClick={(e) => {
+          const p = pos(e);
+          onChange((prev) => [...prev, p]);
+        }}
         onMouseMove={(e) => setHover(pos(e))}
         onMouseLeave={() => setHover(null)}
       />
-      <div style={{ marginTop: 8 }}>
-        <button type="button" onClick={() => onChange(value.slice(0, -1))}>{tr('zones.undo')}</button>{' '}
-        <button type="button" onClick={() => onChange([])}>{tr('zones.clear')}</button>{' '}
-        <span>{tr('zones.pointsHint', { n: value.length })}</span>
+      <div className="flex items-center gap-2">
+        <Button type="button" variant="outline" size="sm" onClick={() => onChange((prev) => prev.slice(0, -1))}>{tr('zones.undo')}</Button>
+        <Button type="button" variant="ghost" size="sm" onClick={() => onChange([])}>{tr('zones.clear')}</Button>
+        <span className="text-sm text-muted-foreground">{tr('zones.pointsHint', { n: value.length })}</span>
       </div>
     </div>
   );

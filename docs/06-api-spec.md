@@ -23,6 +23,7 @@ Enforced by the global `TenantGuard` (see ADR-009). Every site-scoped request ca
 | `GET` | `/system/hardware-profile` | Detected hardware profile (Development/Budget/Recommended/Performance) and resulting enabled feature flags (FR-HOS-03) | Yes |
 | `GET` | `/audit-log` | Paginated audit trail (filter by user, action, date) — NFR-SEC-05 | Yes |
 | `GET` | `/users` | User roster with per-site memberships (password hashes never serialized) — FR-MT-01 | Yes |
+| `POST` | `/users` | Create a login-capable user (`username`, `password` ≥ 8 chars); memberships granted separately | Yes |
 | `DELETE` | `/users/:id` | Remove a user and their memberships | Yes |
 | `POST` | `/users/:id/reset-mfa` | Clear MFA enrollment (lockout recovery, audited) | Yes |
 | `PUT` | `/users/sites/:siteId/members/:userId` | Set a membership RBAC role (`Owner`/`Site-Admin`/`Operator`/`Viewer`) | Yes |

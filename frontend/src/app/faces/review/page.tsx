@@ -2,7 +2,9 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
-import { LanguageSwitch, useLocale } from '../../../components/LocaleProvider';
+import { useLocale } from '../../../components/LocaleProvider';
+import { Button } from '../../../components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card';
 
 interface Unassigned {
   id: string;
@@ -13,6 +15,9 @@ interface Profile {
   id: string;
   name: string;
 }
+
+const controlClass =
+  'flex h-9 rounded-md border border-border bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring';
 
 // Unassigned face review queue for manual assign/reject (PRD US-05).
 export default function ReviewPage() {
@@ -43,24 +48,35 @@ export default function ReviewPage() {
   }
 
   return (
-    <main>
-      <LanguageSwitch />
-      <h1>{tr('faces.reviewTitle')}</h1>
-      {queue.length === 0 && <p>{tr('faces.reviewEmpty')}</p>}
-      <ul>
-        {queue.map((r) => (
-          <li key={r.id}>
-            {formatDate(locale, r.createdAt)} — best similarity {r.similarity?.toFixed(3) ?? '—'}{' '}
-            <select defaultValue="" onChange={(e) => assign(r.id, e.target.value)}>
-              <option value="">{tr('faces.assignTo')}</option>
-              {profiles.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
+    <div className="space-y-6">
+      <h1 className="text-2xl font-bold tracking-tight">{tr('faces.reviewTitle')}</h1>
+      <Card>
+        <CardHeader>
+          <CardTitle>{tr('faces.reviewTitle')}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {queue.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{tr('faces.reviewEmpty')}</p>
+          ) : (
+            <ul className="divide-y divide-border">
+              {queue.map((r) => (
+                <li key={r.id} className="flex flex-wrap items-center gap-3 py-3 text-sm">
+                  <span>
+                    {formatDate(locale, r.createdAt)} — best similarity {r.similarity?.toFixed(3) ?? '—'}
+                  </span>
+                  <select defaultValue="" onChange={(e) => assign(r.id, e.target.value)} className={controlClass}>
+                    <option value="">{tr('faces.assignTo')}</option>
+                    {profiles.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                  <Button variant="destructive" size="sm" onClick={() => reject(r.id)}>{tr('faces.reject')}</Button>
+                </li>
               ))}
-            </select>{' '}
-            <button onClick={() => reject(r.id)}>{tr('faces.reject')}</button>
-          </li>
-        ))}
-      </ul>
-    </main>
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+    </div>
   );
 }

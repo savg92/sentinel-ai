@@ -1,0 +1,105 @@
+'use client';
+
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { useEffect, useState, type ReactNode } from 'react';
+import {
+  Activity,
+  Bell,
+  Camera,
+  Gauge,
+  KeyRound,
+  LayoutDashboard,
+  ScanFace,
+  ScrollText,
+  Shapes,
+  SlidersHorizontal,
+  Users,
+} from 'lucide-react';
+import { cn } from '../lib/utils';
+import type { Dict } from '../lib/format';
+import { LanguageSwitch, useLocale } from './LocaleProvider';
+import { Separator } from './ui/separator';
+import { Input } from './ui/input';
+
+const LINKS: Array<{ href: string; key: keyof Dict; icon: typeof LayoutDashboard }> = [
+  { href: '/', key: 'nav.dashboard', icon: LayoutDashboard },
+  { href: '/cameras', key: 'nav.cameras', icon: Camera },
+  { href: '/zones', key: 'nav.zones', icon: Shapes },
+  { href: '/rules', key: 'nav.rules', icon: SlidersHorizontal },
+  { href: '/events', key: 'nav.events', icon: Activity },
+  { href: '/faces', key: 'nav.faces', icon: ScanFace },
+  { href: '/channels', key: 'nav.channels', icon: Bell },
+  { href: '/analytics', key: 'nav.analytics', icon: Gauge },
+  { href: '/users', key: 'nav.users', icon: Users },
+  { href: '/audit', key: 'nav.audit', icon: ScrollText },
+  { href: '/mfa', key: 'nav.mfa', icon: KeyRound },
+] as const;
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const { tr } = useLocale();
+  const [siteId, setSiteId] = useState('');
+
+  useEffect(() => {
+    try {
+      setSiteId(localStorage.getItem('sentinel-site') ?? '');
+    } catch {
+      /* private mode */
+    }
+  }, []);
+
+  if (pathname.startsWith('/login')) {
+    return <main className="min-h-screen p-6 lg:p-8">{children}</main>;
+  }
+
+  const changeSite = (v: string) => {
+    setSiteId(v);
+    try {
+      if (v) localStorage.setItem('sentinel-site', v);
+      else localStorage.removeItem('sentinel-site');
+    } catch {
+      /* private mode */
+    }
+  };
+
+  return (
+    <div className="flex min-h-screen bg-background text-foreground">
+      <aside className="flex w-60 shrink-0 flex-col border-r border-border bg-card">
+        <div className="flex items-center gap-2 px-5 pb-4 pt-5">
+          <span className="flex h-8 w-8 items-center justify-center rounded-md bg-primary font-bold text-primary-foreground">S</span>
+          <span className="font-semibold tracking-tight">Sentinel AI</span>
+        </div>
+        <Separator />
+        <nav className="flex flex-col gap-1 p-3">
+          {LINKS.map((l) => {
+            const active = l.href === '/' ? pathname === '/' : pathname.startsWith(l.href);
+            const Icon = l.icon;
+            return (
+              <Link
+                key={l.href}
+                href={l.href}
+                className={cn(
+                  'flex items-center gap-2.5 rounded-md px-3 py-2 text-sm transition-colors hover:bg-accent hover:text-accent-foreground',
+                  active ? 'bg-accent font-medium text-accent-foreground' : 'text-muted-foreground',
+                )}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="truncate">{tr(l.key)}</span>
+              </Link>
+            );
+          })}
+        </nav>
+        <div className="mt-auto space-y-3 p-4">
+          <Separator />
+          <LanguageSwitch />
+          <div>
+            <div className="mb-1 text-xs font-medium text-muted-foreground">{tr('site.label')}</div>
+            <Input placeholder={tr('site.placeholder')} value={siteId} onChange={(e) => changeSite(e.target.value)} />
+          </div>
+        </div>
+      </aside>
+      <main className="min-w-0 flex-1 p-6 lg:p-8">{children}</main>
+    </div>
+  );
+}
