@@ -46,6 +46,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [sites, setSites] = useState<Array<{ id: string; org: string; name: string }>>([]);
 
   useEffect(() => {
+    const onExpired = () => {
+      clearAccessToken();
+      router.push('/login');
+    };
+    window.addEventListener('sentinel:auth-expired', onExpired);
+    return () => window.removeEventListener('sentinel:auth-expired', onExpired);
+  }, [router]);
+
+  useEffect(() => {
     let stored = '';
     try {
       stored = localStorage.getItem('sentinel-site') ?? '';

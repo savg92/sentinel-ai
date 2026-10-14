@@ -49,7 +49,17 @@ export async function errorMessage(tr: (key: keyof Dict, vars?: Record<string, s
       /* fall through to status */
     }
   }
-  if (res.status === 401) return tr('auth.invalid');
+  if (res.status === 401) {
+    // No stored token means this 401 came from the login form itself: wrong
+    // password. A stored (stale) token means the session expired mid-use.
+    try {
+      if (typeof window !== 'undefined' && localStorage.getItem('sentinel-token')) return tr('auth.sessionExpired');
+    } catch {
+      /* fall through */
+    }
+    return tr('auth.invalid');
+  }
+  if (res.status === 404) return tr('errors.notFound');
   return `failed (${res.status})`;
 }
 
@@ -62,7 +72,31 @@ function currentSite(explicit?: string): string | undefined {
   }
 }
 
+// One refresh in flight at a time: concurrent 401s share it instead of each
+// minting a rotation (which used to look like token theft server-side).
+let refreshInflight: Promise<boolean> | null = null;
+
+function tryRefresh(): Promise<boolean> {
+  if (!refreshInflight) {
+    refreshInflight = (async () => {
+      try {
+        const r = await fetch(`${API}/auth/refresh`, { method: 'POST', credentials: 'include' });
+        if (!r.ok) return false;
+        const body = (await r.json()) as { accessToken?: string };
+        if (body.accessToken) setAccessToken(body.accessToken);
+        return true;
+      } catch {
+        return false;
+      } finally {
+        refreshInflight = null;
+      }
+    })();
+  }
+  return refreshInflight;
+}
+
 export async function api(path: string, init: RequestInit = {}, opts: { siteId?: string } = {}) {
+  const hadToken = !!accessToken || !!currentToken();
   const send = (site?: string) =>
     fetch(`${API}${path}`, {
       ...init,
@@ -76,13 +110,21 @@ export async function api(path: string, init: RequestInit = {}, opts: { siteId?:
     });
   const res = await send(currentSite(opts.siteId));
   if (res.status === 401) {
-    // Try refresh once, then retry.
-    const r = await fetch(`${API}/auth/refresh`, { method: 'POST', credentials: 'include' });
-    if (r.ok) {
-      const body = (await r.json()) as { accessToken?: string };
-      if (body.accessToken) setAccessToken(body.accessToken);
-      return send(currentSite(opts.siteId));
+    // Try refresh once (shared across concurrent callers), then retry.
+    if (await tryRefresh()) return send(currentSite(opts.siteId));
+    // Refresh failed and we had a session: it expired under us. Tell the
+    // shell to route back to login instead of stranding the user.
+    if (hadToken && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('sentinel:auth-expired'));
     }
   }
   return res;
+}
+
+function currentToken(): string {
+  try {
+    return localStorage.getItem('sentinel-token') ?? '';
+  } catch {
+    return '';
+  }
 }

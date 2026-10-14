@@ -12,6 +12,11 @@ const TOTP_STEP = 30;
 const TOTP_DIGITS = 6;
 const TOTP_WINDOW = 1;
 
+/** Reuse grace window: concurrent retries of a rotated parent follow the
+ *  chain instead of tripping theft response. Real theft replays land here
+ *  far later and still kill the family. */
+const REUSE_WINDOW_MS = 30_000;
+
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
 export function base32Encode(buf: Buffer): string {
@@ -159,8 +164,11 @@ export class AuthService {
 
   /**
    * Rotate a refresh token: the presented session is revoked and a fresh one
-   * minted. Re-presenting an already-rotated session means theft — the whole
-   * family (all user sessions) is revoked and the call fails closed.
+   * minted, linked via replacedBy. A revoked session presented within the
+   * reuse window follows the chain forward instead of tripping theft
+   * response — this is the concurrent-retry case (two tabs, racing mounts),
+   * not an attack. Reuse past the window, or off-chain entirely, revokes
+   * the whole family and fails closed.
    */
   async rotateRefresh(jti: string | undefined, sub: string): Promise<string> {
     if (!this.prisma || !jti) return this.signRefresh(sub);
@@ -169,11 +177,46 @@ export class AuthService {
       throw new UnauthorizedException('invalid refresh token');
     }
     if (session.revokedAt) {
+      const ageMs = Date.now() - session.revokedAt.getTime();
+      if (ageMs < REUSE_WINDOW_MS && session.replacedBy) {
+        const tip = await this.followChain(session.replacedBy, sub);
+        if (tip) return this.rotateFrom(tip, sub);
+      }
       await this.prisma.refreshSession.updateMany({ where: { userId: sub, revokedAt: null }, data: { revokedAt: new Date() } });
       throw new UnauthorizedException('invalid refresh token');
     }
-    await this.prisma.refreshSession.update({ where: { id: jti }, data: { revokedAt: new Date() } });
-    return this.issueRefresh(sub);
+    return this.rotateFrom(session.id, sub);
+  }
+
+  /** Walk replacedBy links to the live tip of the chain, if it is still ours. */
+  private async followChain(replacedBy: string, sub: string): Promise<string | null> {
+    if (!this.prisma) return null;
+    interface ChainRow {
+      id: string;
+      userId: string;
+      expiresAt: Date;
+      revokedAt: Date | null;
+      replacedBy: string | null;
+    }
+    let id: string | null = replacedBy;
+    for (let hops = 0; hops < 8 && id !== null; hops += 1) {
+      const current: string = id;
+      const row: ChainRow | null = await this.prisma.refreshSession.findUnique({ where: { id: current } });
+      if (!row || row.userId !== sub || row.expiresAt.getTime() < Date.now()) return null;
+      if (!row.revokedAt) return row.id;
+      id = row.replacedBy;
+    }
+    return null;
+  }
+
+  /** Revoke one live session and mint its replacement, linking the chain. */
+  private async rotateFrom(sessionId: string, sub: string): Promise<string> {
+    if (!this.prisma) throw new UnauthorizedException('invalid refresh token');
+    const child = await this.prisma.refreshSession.create({
+      data: { userId: sub, expiresAt: new Date(Date.now() + 7 * 86400_000) },
+    });
+    await this.prisma.refreshSession.update({ where: { id: sessionId }, data: { revokedAt: new Date(), replacedBy: child.id } });
+    return this.jwt.sign({ sub, typ: 'refresh', jti: child.id }, { expiresIn: '7d', algorithm: 'RS256' });
   }
 
   async revokeRefresh(jti: string | undefined, sub: string): Promise<void> {

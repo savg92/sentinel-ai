@@ -57,6 +57,8 @@ model RefreshSession {
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
   revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+  // Rotation chain: which session replaced this one (null until rotated).
+  replacedBy String?  @map("replaced_by") @db.Uuid
 
   @@map("refresh_sessions")
 }

@@ -29,6 +29,27 @@ class PasswordDto {
 
 const REFRESH_COOKIE = 'sentinel_refresh';
 
+// Plain-HTTP deployments (local testing, direct container access) cannot
+// store `Secure` cookies, so the flag is environment-driven: enable it
+// wherever the API is served over TLS. SameSite=Strict always stays on.
+function cookieSecure(): boolean {
+  return process.env.AUTH_COOKIE_SECURE === 'true';
+}
+
+function setRefreshCookie(res: Response, token: string): void {
+  res.cookie(REFRESH_COOKIE, token, {
+    httpOnly: true,
+    sameSite: 'strict',
+    secure: cookieSecure(),
+    maxAge: 7 * 24 * 3600 * 1000,
+    path: '/api/v1/auth',
+  });
+}
+
+function clearRefreshCookie(res: Response): void {
+  res.clearCookie(REFRESH_COOKIE, { httpOnly: true, sameSite: 'strict', secure: cookieSecure(), path: '/api/v1/auth' });
+}
+
 @Controller('auth')
 @UseGuards(ThrottlerGuard)
 export class AuthController {
@@ -49,13 +70,7 @@ export class AuthController {
       this.audit.record('login.success', 'user', user.id);
       void req;
       if (user.mfaEnabled) return { mfaRequired: true, mfaToken: this.auth.signMfa(user.id) };
-      res.cookie(REFRESH_COOKIE, await this.auth.issueRefresh(user.id), {
-        httpOnly: true,
-        sameSite: 'strict',
-        secure: true,
-        maxAge: 7 * 24 * 3600 * 1000,
-        path: '/api/v1/auth',
-      });
+      setRefreshCookie(res, await this.auth.issueRefresh(user.id));
       return { accessToken: this.auth.signAccess(user.id, user.username) };
     } catch {
       this.audit.record('login.failure', 'user', undefined);
@@ -74,13 +89,7 @@ export class AuthController {
       const ok = await this.auth.verifyMfa(payload.sub, dto.code);
       if (!ok) throw new Error('bad code');
       this.audit.record('login.mfa', 'user', payload.sub);
-      res.cookie(REFRESH_COOKIE, await this.auth.issueRefresh(payload.sub), {
-        httpOnly: true,
-        sameSite: 'strict',
-        secure: true,
-        maxAge: 7 * 24 * 3600 * 1000,
-        path: '/api/v1/auth',
-      });
+      setRefreshCookie(res, await this.auth.issueRefresh(payload.sub));
       return { accessToken: this.auth.signAccess(payload.sub, '') };
     } catch {
       this.audit.record('login.mfa.failure', 'user', undefined);
@@ -140,13 +149,7 @@ export class AuthController {
       const payload = await this.jwt.verifyAsync<{ sub: string; typ?: string; jti?: string }>(token);
       if (payload.typ !== 'refresh') throw new Error('not a refresh token');
       const rotated = await this.auth.rotateRefresh(payload.jti, payload.sub);
-      res.cookie(REFRESH_COOKIE, rotated, {
-        httpOnly: true,
-        sameSite: 'strict',
-        secure: true,
-        maxAge: 7 * 24 * 3600 * 1000,
-        path: '/api/v1/auth',
-      });
+      setRefreshCookie(res, rotated);
       return { accessToken: this.auth.signAccess(payload.sub, '') };
     } catch {
       throw new UnauthorizedException('invalid refresh token');
@@ -167,7 +170,7 @@ export class AuthController {
         this.audit.record('logout', 'user', undefined);
       }
     }
-    res.clearCookie(REFRESH_COOKIE, { httpOnly: true, sameSite: 'strict', secure: true, path: '/api/v1/auth' });
+    clearRefreshCookie(res);
     return { ok: true };
   }
 

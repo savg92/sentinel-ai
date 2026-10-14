@@ -53,14 +53,45 @@ const api = async (token, method, path, body) => {
 const browser = await chromium.launch();
 const page = await browser.newPage();
 
+// Login is throttled at 5/min/IP: on 429, wait out the window once and
+// retry. Anything else failing twice is a real failure.
+async function uiLogin() {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await page.goto(`${BASE}/login`);
+    await page.evaluate((site) => localStorage.setItem('sentinel-site', site), E2E_SITE);
+    await page.fill('input[placeholder="Username"]', E2E_USER);
+    await page.fill('input[type="password"]', E2E_PASS);
+    await page.click('button[type="submit"]');
+    await page.waitForURL(`${BASE}/`, { timeout: 15000 }).catch(() => null);
+    if (new URL(page.url()).pathname === '/') return true;
+    const msg = await page.textContent('main').catch(() => '');
+    if (!msg.includes('429')) return false;
+    await page.waitForTimeout(65000);
+  }
+  return new URL(page.url()).pathname === '/';
+}
+
+async function apiLogin() {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const r = await page.evaluate(
+      async ({ apiBase, user, pass }) => {
+        const res = await fetch(`${apiBase}/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: user, password: pass }),
+        });
+        return { status: res.status, body: await res.json().catch(() => null) };
+      },
+      { apiBase: API, user: E2E_USER, pass: E2E_PASS },
+    );
+    if (r.status !== 429) return r.body;
+    await page.waitForTimeout(65000);
+  }
+  return null;
+}
+
 // ── W0. UI login ──────────────────────────────────────────────
-await page.goto(`${BASE}/login`);
-await page.evaluate((site) => localStorage.setItem('sentinel-site', site), E2E_SITE);
-await page.fill('input[placeholder="Username"]', E2E_USER);
-await page.fill('input[type="password"]', E2E_PASS);
-await page.click('button[type="submit"]');
-await page.waitForURL(`${BASE}/`, { timeout: 10000 }).catch(() => null);
-check('W0 login submits and redirects to dashboard', new URL(page.url()).pathname === '/');
+check('W0 login submits and redirects to dashboard', await uiLogin());
 const token = await page.evaluate(() => localStorage.getItem('sentinel-token'));
 check('W0 session token persisted', !!token);
 
@@ -230,15 +261,8 @@ try {
   await page.fill('input[placeholder^="6-digit"]', code2);
   await page.click('button:has-text("Disable")');
   await page.waitForTimeout(1000);
-  const relogin = await page.evaluate(async ({ apiBase, user, pass }) => {
-    const r = await fetch(`${apiBase}/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: user, password: pass }),
-    });
-    return r.json();
-  }, { apiBase: API, user: E2E_USER, pass: E2E_PASS });
-  mfaOk = !!relogin.accessToken && !relogin.mfaRequired;
+  const relogin = await apiLogin();
+  mfaOk = !!relogin?.accessToken && !relogin?.mfaRequired;
 } catch (err) {
   mfaOk = false;
 }
@@ -263,6 +287,42 @@ await page.click('aside button:has-text("Log out"), aside button:has-text("Cerra
 await page.waitForURL(`${BASE}/login`, { timeout: 10000 }).catch(() => null);
 check('W8 logout redirects to login', new URL(page.url()).pathname === '/login');
 check('W8 session token cleared', (await page.evaluate(() => localStorage.getItem('sentinel-token'))) === null);
+
+// ── W9. Expired session logs out instead of stranding pages ──
+await page.goto(`${BASE}/login`);
+// W7 left the UI in Spanish — switch back (proves the reverse direction too).
+await page.selectOption('label select', 'en').catch(() => null);
+await page.waitForTimeout(800);
+await page.evaluate((site) => localStorage.setItem('sentinel-site', site), E2E_SITE);
+await page.fill('input[placeholder="Username"]', E2E_USER);
+await page.fill('input[type="password"]', E2E_PASS);
+await page.click('button[type="submit"]');
+await page.waitForURL(`${BASE}/`, { timeout: 10000 }).catch(() => null);
+await page.evaluate(() => localStorage.setItem('sentinel-token', 'garbage-token'));
+// Drop the refresh cookie too: otherwise the backend silently refreshes and
+// there is no expiry to handle. True expired session = both tokens dead.
+await page.context().clearCookies();
+await page.goto(`${BASE}/events`);
+await page.waitForURL(`${BASE}/login`, { timeout: 10000 }).catch(() => null);
+check('W9 expired session redirects to login', new URL(page.url()).pathname === '/login');
+check('W9 stale token cleared on expiry', (await page.evaluate(() => localStorage.getItem('sentinel-token'))) === null);
+// Restore the session the expiry test wiped.
+await page.fill('input[placeholder="Username"]', E2E_USER);
+await page.fill('input[type="password"]', E2E_PASS);
+await page.click('button[type="submit"]');
+await page.waitForURL(`${BASE}/`, { timeout: 15000 }).catch(() => null);
+if (new URL(page.url()).pathname !== '/') {
+  // Throttled mid-run: wait out the window once, then retry a single login.
+  const msg = await page.textContent('main').catch(() => '');
+  if (msg.includes('429')) {
+    await page.waitForTimeout(65000);
+    await page.fill('input[placeholder="Username"]', E2E_USER);
+    await page.fill('input[type="password"]', E2E_PASS);
+    await page.click('button[type="submit"]');
+    await page.waitForURL(`${BASE}/`, { timeout: 15000 }).catch(() => null);
+  }
+}
+check('W9 re-login works after expiry logout', new URL(page.url()).pathname === '/');
 
 await browser.close();
 const failed = results.filter((r) => !r.ok);

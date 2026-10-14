@@ -53,6 +53,10 @@ export default function ZonesPage() {
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
+    if (!cameraId) {
+      setMsg(tr('errors.siteForbidden'));
+      return;
+    }
     if (polygon.length < 3) return;
     const res = await api(`/cameras/${cameraId}/zones`, {
       method: 'POST',
@@ -123,10 +127,11 @@ export default function ZonesPage() {
               </div>
             </div>
             <ZoneEditor value={polygon} onChange={setPolygon} />
-            <Button type="submit" disabled={polygon.length < 3 || !name}>
+            <Button type="submit" disabled={polygon.length < 3 || !name || !cameraId}>
               <Plus /> {tr('zones.create')}
             </Button>
             {msg && <p className="text-sm text-muted-foreground">{msg}</p>}
+            {!cameraId && <p className="text-sm text-muted-foreground">{tr('errors.siteForbidden')}</p>}
           </form>
         </CardContent>
       </Card>
