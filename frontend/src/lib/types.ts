@@ -14,7 +14,7 @@ export interface Zone {
   id: string;
   cameraId: string;
   name: string;
-  polygonCoords: Array<{ x: number; y: number }>;
+  polygonCoords: Array<[number, number]>;
   threatMultiplier: number;
 }
 

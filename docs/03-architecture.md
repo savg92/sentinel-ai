@@ -173,7 +173,7 @@ Enforcement-point list (in check order; checks run before event fan-out): REST g
   - `components/QueryProvider.tsx` shares a QueryClient across the React tree
   - Migrated all REST endpoints to query hooks with automatic caching, background refetching, loading/error states, and optimistic updates
   - The `WebRTCPlayer` uses `useMjpegToken` for short-lived stream tokens
-- Event Timeline component renders real-time updates from WebSocket events
+- Event Timeline component renders real-time updates from WebSocket events; filterable by date, camera, threat score, identity, and zone; storage and health widgets driven by the Observability service.
 - Interactive UI patterns:
   - CRUD interfaces with undo (mutation optimistic updates)
   - Debounced search/filter with query parameters
