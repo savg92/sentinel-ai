@@ -105,7 +105,7 @@ One row per string. Class values: nav, heading, label, action, status, error. Cu
 | 91 | `frontend/src/app/channels/page.tsx` (config form) | Threshold, save, config-JSON placeholder, locale label | label / action |
 | 92 | `frontend/src/app/cameras/[id]/page.tsx` (preset + ONVIF) | Preset placeholder + go action; ONVIF title, host/user/pass placeholders, save | heading / action / label |
 | 93 | `frontend/src/app/page.tsx` (nav) | Analytics/Users/Audit/Two-factor links | nav |
-| 94 | `frontend/src/components/AppShell.tsx` (sidebar) | Dashboard nav + site field + language switch on every route | nav / label |
+| 94 | `frontend/src/components/AppShell.tsx` (sidebar) | Dashboard nav, active-site label, auto-select (single site) or switcher + required banner (multi-site), language switch, logout | nav / label / action |
 | — | `frontend/src/lib/api.ts` | surveyed: no UI strings (comments only) | — |
 | — | `frontend/src/lib/socket.ts` | surveyed: no UI strings (comments only) | — |
 

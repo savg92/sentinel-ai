@@ -23,7 +23,6 @@ import { cn } from '../lib/utils';
 import type { Dict } from '../lib/format';
 import { LanguageSwitch, useLocale } from './LocaleProvider';
 import { Separator } from './ui/separator';
-import { Input } from './ui/input';
 
 const LINKS: Array<{ href: string; key: keyof Dict; icon: typeof LayoutDashboard }> = [
   { href: '/', key: 'nav.dashboard', icon: LayoutDashboard },
@@ -47,17 +46,28 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [sites, setSites] = useState<Array<{ id: string; org: string; name: string }>>([]);
 
   useEffect(() => {
+    let stored = '';
     try {
-      setSiteId(localStorage.getItem('sentinel-site') ?? '');
+      stored = localStorage.getItem('sentinel-site') ?? '';
     } catch {
       /* private mode */
     }
     // Site roster is readable with auth alone — a picker beats pasting UUIDs.
     api('/sites')
       .then((r) => (r.ok ? r.json() : []))
-      .then((d) => setSites(Array.isArray(d) ? d : []))
-      .catch(() => setSites([]));
-  }, []);
+      .then((d) => {
+        const list = Array.isArray(d) ? d : [];
+        setSites(list);
+        // Single-site deployments select themselves: no banner, no friction.
+        if (!stored && list.length === 1) changeSite(list[0].id);
+        else setSiteId(stored);
+      })
+      .catch(() => {
+        setSites([]);
+        setSiteId(stored);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
 
   if (pathname.startsWith('/login')) {
     return <main className="min-h-screen p-6 lg:p-8">{children}</main>;
@@ -73,12 +83,17 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
   };
 
+  const activeSite = sites.find((s) => s.id === siteId);
+
   return (
     <div className="flex min-h-screen bg-background text-foreground">
       <aside className="flex w-60 shrink-0 flex-col border-r border-border bg-card">
-        <div className="flex items-center gap-2 px-5 pb-4 pt-5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-md bg-primary font-bold text-primary-foreground">S</span>
-          <span className="font-semibold tracking-tight">Sentinel AI</span>
+        <div className="px-5 pb-4 pt-5">
+          <div className="flex items-center gap-2">
+            <span className="flex h-8 w-8 items-center justify-center rounded-md bg-primary font-bold text-primary-foreground">S</span>
+            <span className="font-semibold tracking-tight">Sentinel AI</span>
+          </div>
+          {activeSite && <p className="mt-1 truncate pl-10 text-xs text-muted-foreground">{activeSite.name} · {activeSite.org}</p>}
         </div>
         <Separator />
         <nav className="flex flex-col gap-1 p-3">
@@ -102,11 +117,13 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
         <div className="mt-auto space-y-3 p-4">
           <Separator />
-          {!siteId && <p className="rounded-md border border-destructive/50 bg-destructive/10 p-2 text-xs">{tr('site.required')}</p>}
+          {sites.length > 1 && !siteId && (
+            <p className="rounded-md border border-destructive/50 bg-destructive/10 p-2 text-xs">{tr('site.required')}</p>
+          )}
           <LanguageSwitch />
-          <div>
-            <div className="mb-1 text-xs font-medium text-muted-foreground">{tr('site.label')}</div>
-            {sites.length > 0 ? (
+          {sites.length > 1 && (
+            <div>
+              <div className="mb-1 text-xs font-medium text-muted-foreground">{tr('site.label')}</div>
               <select
                 value={siteId}
                 onChange={(e) => changeSite(e.target.value)}
@@ -119,10 +136,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                   </option>
                 ))}
               </select>
-            ) : (
-              <Input placeholder={tr('site.placeholder')} value={siteId} onChange={(e) => changeSite(e.target.value)} />
-            )}
-          </div>
+            </div>
+          )}
           <button
             onClick={async () => {
               await api('/auth/logout', { method: 'POST' }).catch(() => null);
