@@ -1,10 +1,11 @@
-import { BadRequestException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import type { Camera as CameraRow } from '@prisma/client';
 import { redactRtsp } from '../common/secrets';
 import { isUuid } from '../common/uuid';
 import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
-import { ptzRequest, type PtzAction } from './onvif-ptz';
+import { ptzRequest, discoverStreamUri, type OnvifDevice, type PtzAction } from './onvif-ptz';
 import { siteForbidden } from '../tenant/tenant.module';
 
 export interface Camera {
@@ -19,6 +20,8 @@ export interface Camera {
   onvifPort?: number | null;
   onvifUser?: string | null;
   provisioning?: { ok: boolean; reason: string };
+  /** True when Frigate currently knows this camera key (best-effort). */
+  inFrigate?: boolean;
   width?: number | null;
   height?: number | null;
   fps?: number | null;
@@ -69,17 +72,105 @@ export class CamerasService {
     const all = this.prisma
       ? (await this.prisma.camera.findMany({ where: siteId ? { siteId } : {} })).map(toCamera)
       : [...this.memory.values()].filter((c) => !siteId || !c.siteId || c.siteId === siteId);
-    return all.map((c) => ({ ...c, rtspUrl: redactRtsp(c.rtspUrl) }));
+    const known = await this.frigateCameraKeys();
+    return all.map((c) => ({ ...c, rtspUrl: redactRtsp(c.rtspUrl), inFrigate: known.includes(c.frigateId) }));
+  }
+
+  /**
+   * Camera keys Frigate currently serves (via /api/stats). Best-effort:
+   * unknown on any failure, so the dashboard degrades to "not configured"
+   * instead of breaking the list. Lets the UI tell the operator exactly why
+   * a camera shows no picture (missing from config/frigate.yml).
+   */
+  private async frigateCameraKeys(): Promise<string[]> {
+    const base = process.env.FRIGATE_URL ?? 'http://frigate:5000';
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 5000);
+    try {
+      const res = await fetch(`${base}/api/stats`, { signal: ctl.signal });
+      if (!res.ok) return [];
+      const body = (await res.json()) as { cameras?: Record<string, unknown> };
+      return Object.keys(body.cameras ?? {});
+    } catch {
+      return [];
+    } finally {
+      clearTimeout(t);
+    }
+  }
+
+  /**
+   * Short-lived view tokens for the MJPEG <img> player. Browser <img> tags
+   * cannot send Authorization headers (and cross-origin cookies are
+   * SameSite-blocked), so the player mints a token over the authenticated
+   * API and appends it as `?t=`. HMAC-SHA256 with a per-boot secret:
+   * single-host per ADR, and streams re-mint on every page load anyway.
+   * Membership was checked at mint time; mid-stream revocation (≤10min
+   * window) is a documented residual, matching signed-URL practice.
+   */
+  private readonly viewSecret = randomBytes(32);
+
+  mintView(cameraId: string, siteId: string, sub: string): { token: string; expiresIn: number } {
+    const expiresIn = 600;
+    const payload = Buffer.from(JSON.stringify({ cam: cameraId, site: siteId, sub, exp: Date.now() + expiresIn * 1000 })).toString('base64url');
+    const sig = createHmac('sha256', this.viewSecret).update(payload).digest('base64url');
+    return { token: `${payload}.${sig}`, expiresIn };
+  }
+
+  verifyView(token: string, cameraId: string): string {
+    const [payload, sig] = token.split('.');
+    if (!payload || !sig) throw new BadRequestException('invalid view token');
+    const expected = createHmac('sha256', this.viewSecret).update(payload).digest();
+    const actual = Buffer.from(sig, 'base64url');
+    if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+      throw new BadRequestException('invalid view token');
+    }
+    let body: { cam?: string; site?: string; exp?: number };
+    try {
+      body = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as typeof body;
+    } catch {
+      throw new BadRequestException('invalid view token');
+    }
+    if (!body || body.cam !== cameraId || typeof body.exp !== 'number' || Date.now() > body.exp || !body.site) {
+      throw new BadRequestException('invalid view token');
+    }
+    return body.site;
+  }
+
+  /**
+   * Frigate camera keys are globally unique, but display names are per-site:
+   * two sites must both be able to call a camera "phone". The first claim on
+   * a slug keeps the clean key; when it is taken, creation falls back to a
+   * site-scoped key (`<site8>_<slug>`). Check-then-create (not exception
+   * retry): the request runs inside one RLS transaction, where Postgres
+   * aborts everything after the first unique violation. A concurrent race
+   * still surfaces as 409 with the same guidance. Provisioning and ingest
+   * round-trip whatever key is stored, so scoped keys loop correctly.
+   */
+  private scopedKey(siteId: string | null | undefined, slug: string): string | null {
+    if (!siteId) return null;
+    const scoped = `${siteId.replace(/-/g, '').slice(0, 8)}_${slug}`.slice(0, 100);
+    return scoped === slug ? null : scoped;
   }
 
   async create(dto: Omit<Camera, 'id'> & { id?: string; onvifPass?: string | null }): Promise<Camera> {
     let cam: Camera;
     if (this.prisma) {
-      cam = toCamera(
-        await this.prisma.camera.create({
+      const taken = async (frigateId: string) => !!(await this.prisma!.camera.findUnique({ where: { frigateId } }));
+      const conflict = (): never => {
+        throw new ConflictException(`camera name "${dto.name}" is already in use in this site — edit the existing camera or pick another name`);
+      };
+      let key = dto.frigateId;
+      if (await taken(key)) {
+        const scoped = this.scopedKey(dto.siteId, dto.frigateId);
+        if (!scoped || (await taken(scoped))) conflict();
+        key = scoped as string;
+      }
+      let row: CameraRow;
+      try {
+        row = await this.prisma.camera.create({
           data: {
             name: dto.name,
-            frigateId: dto.frigateId,
+            frigateId: key,
             rtspUrl: dto.rtspUrl,
             sourceType: dto.sourceType,
             retentionDays: dto.retentionDays,
@@ -93,8 +184,14 @@ export class CamerasService {
             fps: dto.fps ?? null,
             bitrateKbps: dto.bitrateKbps ?? null,
           },
-        }),
-      );
+        });
+      } catch (err) {
+        // Only a concurrent race can still trip the constraint after the
+        // pre-checks; it carries the same guidance, never a 500.
+        if ((err as { code?: string }).code === 'P2002') conflict();
+        throw err;
+      }
+      cam = toCamera(row);
     } else {
       cam = { ...dto, id: dto.id ?? `cam_${Date.now()}` };
       this.memory.set(cam.id, cam);
@@ -129,7 +226,16 @@ export class CamerasService {
             ...(dto.onvifPass !== undefined ? { onvifPass: dto.onvifPass } : {}),
           },
         });
-        return { ...toCamera(row), rtspUrl: redactRtsp(row.rtspUrl ?? '') };
+        const updated = toCamera(row);
+        // A changed stream URL must reach Frigate too — otherwise edits only
+        // fix the Sentinel-side record while detection keeps the stale input.
+        // Best-effort, like create: Frigate outages never fail the update.
+        if (dto.rtspUrl) {
+          const provisioned = await this.provisionFrigate(updated, dto.rtspUrl);
+          if (!provisioned.ok) this.log.warn(`frigate re-provision deferred for camera ${id}: ${provisioned.reason}`);
+          return { ...updated, rtspUrl: redactRtsp(row.rtspUrl ?? ''), provisioning: provisioned };
+        }
+        return { ...updated, rtspUrl: redactRtsp(row.rtspUrl ?? '') };
       } catch {
         return null;
       }
@@ -183,8 +289,41 @@ export class CamerasService {
   }
 
   stream(id: string) {
-    // go2rtc WebRTC SDP config; MJPEG fallback when WebRTC unavailable (NFR-PERF-02).
-    return { cameraId: id, webrtc: { url: `http://frigate:8555/webrtc?src=${id}` }, mjpegFallback: `/api/v1/cameras/${id}/mjpeg` };
+    // Live view is served through GET /cameras/:id/mjpeg (Frigate snapshots
+    // re-emitted as MJPEG); the webrtc field is informational only.
+    return { cameraId: id, mjpeg: `/api/v1/cameras/${id}/mjpeg` };
+  }
+
+  /**
+   * Live-view source for the dashboard <img> player. Polls Frigate's
+   * per-camera `latest.jpg` (~2fps) and re-emits it as an MJPEG multipart
+   * stream, so browsers need neither broker/camera credentials nor Docker
+   * hostnames. Snapshots (not go2rtc restreams) deliberately: go2rtc pulls a
+   * second source connection per viewer, which constrained sources (phone
+   * apps with connection caps) refuse — and snapshots need zero per-camera
+   * Frigate config, so every registered camera is watchable as-is.
+   * Throws 400 when the camera is unknown, cross-site, or Frigate has no
+   * frame yet — the player then offers retry instead of hanging.
+   */
+  async mjpegFrame(id: string, siteId?: string): Promise<{ cameraId: string; jpeg: Buffer }> {
+    const cam = await this.findById(id);
+    if (!cam) throw new BadRequestException('unknown camera');
+    if (siteId && cam.siteId && cam.siteId !== siteId) siteForbidden();
+    const src = cam.frigateId || id;
+    const base = process.env.FRIGATE_URL ?? 'http://frigate:5000';
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 8000);
+    try {
+      const snap = await fetch(`${base}/api/${encodeURIComponent(src)}/latest.jpg`, { signal: ctl.signal });
+      if (!snap.ok) throw new Error(`frigate ${snap.status}`);
+      const jpeg = Buffer.from(await snap.arrayBuffer());
+      if (jpeg.length === 0) throw new Error('empty frame');
+      clearTimeout(t);
+      return { cameraId: id, jpeg };
+    } catch (err) {
+      clearTimeout(t);
+      throw new BadRequestException(`live stream unavailable: ${(err as Error).message}`);
+    }
   }
 
   recordings(id: string, from: string, to: string) {
@@ -210,6 +349,15 @@ export class CamerasService {
       return { cameraId: id, action };
     }
     throw new BadRequestException('ptz requires Postgres-backed camera records');
+  }
+
+  /** ONVIF stream discovery (06-api-spec §1.2); throws 400 when the device does not answer. */
+  async discoverOnvif(device: OnvifDevice): Promise<{ rtspUrl: string; profileToken: string }> {
+    try {
+      return await discoverStreamUri(device);
+    } catch (err) {
+      throw new BadRequestException(`onvif discovery failed: ${(err as Error).message}`);
+    }
   }
 
   async storageEstimate(id: string) {    const cam = await this.findById(id);

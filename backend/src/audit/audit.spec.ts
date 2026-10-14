@@ -34,4 +34,41 @@ describe('audit hash chain (07-security.md §5)', () => {
     rows[0].action = 'tampered';
     expect(await audit.verifyChain()).toEqual({ ok: false, checked: 0, brokenAt: 'a1' });
   });
+
+  it('stored rows re-verify from stored fields (trail survives user deletion)', async () => {
+    // Regression: audit_log.user_id was ON DELETE SET NULL, so deleting a
+    // user rewrote their login rows and broke the chain. The FK is gone
+    // (migration 012); this pins the underlying invariant — the persisted
+    // row must hash exactly as written, with the author UUID intact.
+    const rows: Array<{ id: string; action: string; targetType: string | null; userId: string | null; siteId: string | null; prevHash: string | null; entryHash: string | null; createdAt: Date }> = [];
+    const prisma = {
+      auditEntry: {
+        findFirst: async () => null,
+        create: async ({ data }: { data: Record<string, unknown> }) => {
+          const row = { id: `a${rows.length + 1}`, ...(data as object) } as (typeof rows)[number];
+          rows.push(row);
+          return row;
+        },
+        findMany: async () => [...rows],
+      },
+    };
+    const audit = new AuditService(prisma as never);
+    audit.record('login.success', 'user', 'deleted-user-id');
+    await audit.drain();
+    expect(rows).toHaveLength(1);
+    // The author id made it to storage unmodified …
+    expect(rows[0].userId).toBe('deleted-user-id');
+    // … and the stored row re-verifies purely from stored fields.
+    const stored = rows[0];
+    expect(
+      chainHash(stored.prevHash, {
+        at: stored.createdAt.toISOString(),
+        action: stored.action,
+        targetType: stored.targetType ?? undefined,
+        userId: stored.userId ?? undefined,
+        siteId: stored.siteId ?? undefined,
+      }),
+    ).toBe(stored.entryHash);
+    expect(await audit.verifyChain()).toEqual({ ok: true, checked: 1 });
+  });
 });

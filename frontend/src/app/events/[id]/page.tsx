@@ -1,37 +1,13 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Bookmark } from 'lucide-react';
-import { api } from '../../../lib/api';
+import { useBookmarkEvent, useEvent } from '../../../lib/queries/events';
 import { formatDate } from '../../../lib/format';
 import { useLocale } from '../../../components/LocaleProvider';
 import { Badge } from '../../../components/ui/badge';
 import { Button } from '../../../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table';
-
-interface BehaviorEntry {
-  behaviorType: string;
-  dwellSeconds: number | null;
-  crossingCount: number | null;
-  at: string;
-}
-interface RuleMatch {
-  ruleId: string;
-  ruleName: string | null;
-  matchedAt: string;
-}
-interface EventDetail {
-  eventId: string;
-  cameraId: string;
-  objectType: string;
-  threatScore: number;
-  threatScoreBreakdown?: Record<string, number>;
-  startTime: string;
-  endTime?: string;
-  hasSnapshot: boolean;
-  behavior: BehaviorEntry[];
-  ruleMatches: RuleMatch[];
-}
 
 function severity(score: number): 'destructive' | 'default' | 'secondary' {
   if (score >= 85) return 'destructive';
@@ -40,23 +16,22 @@ function severity(score: number): 'destructive' | 'default' | 'secondary' {
 }
 
 export default function EventDetail({ params }: { params: { id: string } }) {
-  const [evt, setEvt] = useState<EventDetail | null>(null);
+  const { data: evt, isLoading } = useEvent(params.id);
+  const bookmarkEvent = useBookmarkEvent(params.id);
   const [msg, setMsg] = useState('');
   const { tr, locale } = useLocale();
 
-  useEffect(() => {
-    api(`/events/${params.id}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => setEvt(d))
-      .catch(() => setEvt(null));
-  }, [params.id]);
-
   async function bookmark() {
-    const res = await api(`/events/${params.id}/bookmark`, { method: 'POST', body: JSON.stringify({}) });
-    setMsg(res.ok ? tr('events.bookmarked') : tr('events.bookmarkFailed', { status: res.status }));
+    try {
+      await bookmarkEvent.mutateAsync();
+      setMsg(tr('events.bookmarked'));
+    } catch {
+      setMsg(tr('events.bookmarkFailed', { status: 0 }));
+    }
   }
 
-  if (evt === null) return <p className="text-sm text-muted-foreground">{tr('events.loading')}</p>;
+  if (isLoading || evt === undefined) return <p className="text-sm text-muted-foreground">{tr('events.loading')}</p>;
+  if (evt === null) return <p className="text-sm text-muted-foreground">{tr('events.empty')}</p>;
 
   return (
     <div className="space-y-6">

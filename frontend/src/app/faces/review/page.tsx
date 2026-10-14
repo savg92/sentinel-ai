@@ -1,50 +1,29 @@
 'use client';
-import { useEffect, useState } from 'react';
-import { api } from '../../../lib/api';
+import { useAssignFace, useFaceQueue, useRejectFace } from '../../../lib/queries/faces';
 import { formatDate } from '../../../lib/format';
 import { useLocale } from '../../../components/LocaleProvider';
 import { Button } from '../../../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card';
-
-interface Unassigned {
-  id: string;
-  similarity: number | null;
-  createdAt: string;
-}
-interface Profile {
-  id: string;
-  name: string;
-}
 
 const controlClass =
   'flex h-9 rounded-md border border-border bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring';
 
 // Unassigned face review queue for manual assign/reject (PRD US-05).
 export default function ReviewPage() {
-  const [queue, setQueue] = useState<Unassigned[]>([]);
-  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const { data, isLoading } = useFaceQueue();
+  const assignFace = useAssignFace();
+  const rejectFace = useRejectFace();
   const { tr, locale } = useLocale();
-
-  useEffect(() => {
-    api('/faces/unassigned')
-      .then((r) => (r.ok ? r.json() : []))
-      .then((d) => setQueue(Array.isArray(d) ? d : []))
-      .catch(() => setQueue([]));
-    api('/faces/profiles')
-      .then((r) => (r.ok ? r.json() : []))
-      .then((d) => setProfiles(Array.isArray(d) ? d : []))
-      .catch(() => setProfiles([]));
-  }, []);
+  const queue = (data?.queue ?? []) as Array<{ id: string; similarity: number | null; createdAt: string }>;
+  const profiles = (data?.profiles ?? []) as Array<{ id: string; name: string }>;
 
   async function assign(id: string, profileId: string) {
     if (!profileId) return;
-    const res = await api(`/faces/recognitions/${id}/assign`, { method: 'POST', body: JSON.stringify({ profileId }) });
-    if (res.ok) setQueue((q) => q.filter((r) => r.id !== id));
+    await assignFace.mutateAsync({ id, profileId }).catch(() => null);
   }
 
   async function reject(id: string) {
-    const res = await api(`/faces/recognitions/${id}/reject`, { method: 'POST' });
-    if (res.ok) setQueue((q) => q.filter((r) => r.id !== id));
+    await rejectFace.mutateAsync(id).catch(() => null);
   }
 
   return (
@@ -55,7 +34,9 @@ export default function ReviewPage() {
           <CardTitle>{tr('faces.reviewTitle')}</CardTitle>
         </CardHeader>
         <CardContent>
-          {queue.length === 0 ? (
+          {isLoading ? (
+            <p className="text-sm text-muted-foreground">{tr('faces.loading')}</p>
+          ) : queue.length === 0 ? (
             <p className="text-sm text-muted-foreground">{tr('faces.reviewEmpty')}</p>
           ) : (
             <ul className="divide-y divide-border">

@@ -106,6 +106,7 @@ One row per string. Class values: nav, heading, label, action, status, error. Cu
 | 92 | `frontend/src/app/cameras/[id]/page.tsx` (preset + ONVIF) | Preset placeholder + go action; ONVIF title, host/user/pass placeholders, save | heading / action / label |
 | 93 | `frontend/src/app/page.tsx` (nav) | Analytics/Users/Audit/Two-factor links | nav |
 | 94 | `frontend/src/components/AppShell.tsx` (sidebar) | Dashboard nav, active-site label, auto-select (single site) or switcher + required banner (multi-site), language switch, logout | nav / label / action |
+| 95 | `frontend/src/app/watch/page.tsx` + `watch/[id]/page.tsx` | Multicamera grid + single live view with picture-in-picture control | heading / action |
 | — | `frontend/src/lib/api.ts` | surveyed: no UI strings (comments only) | — |
 | — | `frontend/src/lib/socket.ts` | surveyed: no UI strings (comments only) | — |
 

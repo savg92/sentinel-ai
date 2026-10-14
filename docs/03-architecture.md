@@ -163,16 +163,25 @@ Enforcement-point list (in check order; checks run before event fan-out): REST g
 - Owns Hardware Profile Detection: identifies the active tier at startup and exposes the resulting feature flags to the rest of the system.
 - Optionally exports Prometheus-compatible metrics when the optional monitoring stack (Prometheus + Grafana, Uptime Kuma) is enabled.
 
-### 2.10 Application & Gateway Layer (NestJS)
-- **WebSocket Fan-Out**: Uses Redis Pub/Sub to push real-time updates (threat scores, new faces, live metrics, health status) to connected dashboard clients.
-- **REST APIs**: Manages zone definitions, camera onboarding, face profile registration, notification rules, storage/retention settings, and user auth (JWT + Argon2id).
-
-### 2.11 Presentation Layer (Next.js Dashboard)
-- Responsive web app built with Next.js and TypeScript.
+### 2.12 Frontend Layer (Next.js Dashboard)
+- Responsive web app built with Next.js, TypeScript, and Tailwind CSS.
+- **TanStack Query Integration (2026 Q4)**: Centralized data layer using React Query v5:
+  - `lib/query-client.ts` provides a shared QueryClient with app-wide defaults (staleTime=15s, gcTime=5m, retry=1)
+  - `lib/queries/` directory contains domain-specific query hooks (cameras, events, zones, rules, faces, sites, users, notifications, analytics, audit)
+  - `api-client.ts` wraps the low-level `api()` utility with typed error handling and list fetch helpers
+  - `query-keys.ts` provides a stable key factory to centralize query key management
+  - `components/QueryProvider.tsx` shares a QueryClient across the React tree
+  - Migrated all REST endpoints to query hooks with automatic caching, background refetching, loading/error states, and optimistic updates
+  - The `WebRTCPlayer` uses `useMjpegToken` for short-lived stream tokens
+- Event Timeline component renders real-time updates from WebSocket events
+- Interactive UI patterns:
+  - CRUD interfaces with undo (mutation optimistic updates)
+  - Debounced search/filter with query parameters
+  - Conditional rendering based on query state (loading, error, data)
+  - Local-only state (zones, zones, forms) where no durable persistence is required
+- Localization (enforced, see ADR-011): renders per-locale EN/ES/DE strings from `12-localization.md` §3–§4 conventions; locale state lives in the dashboard, and the API stays locale-neutral.
 - Low-latency live video via native WebRTC component connected to go2rtc, with MJPEG fallback.
 - Interactive polygonal map editor for defining camera zones.
-- Event timeline filterable by date, camera, threat score, identity, and zone; storage and health widgets driven by the Observability service.
-- Localization (enforced, see ADR-011): the presentation layer renders per-locale EN/ES/DE strings from the `12-localization.md` §3–§4 conventions; locale state lives in the dashboard, and the API stays locale-neutral.
 
 ---
 

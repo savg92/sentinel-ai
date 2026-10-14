@@ -321,7 +321,7 @@ CREATE TABLE users (
 
 CREATE TABLE audit_log (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    user_id UUID, -- no FK: the hash chain covers user_id, so user deletion must never mutate recorded rows (07-security.md §5)
     action VARCHAR(100) NOT NULL, -- e.g. 'login', 'rule.create', 'face_profile.enroll', 'zone.update'
     target_type VARCHAR(50),
     target_id UUID,

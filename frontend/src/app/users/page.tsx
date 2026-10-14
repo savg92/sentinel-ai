@@ -1,7 +1,7 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { UserPlus } from 'lucide-react';
-import { api, errorMessage } from '../../lib/api';
+import { useCreateSite, useSites, useUserAction, useUsers } from '../../lib/queries/misc';
 import { formatDate } from '../../lib/format';
 import { useLocale } from '../../components/LocaleProvider';
 import { Badge } from '../../components/ui/badge';
@@ -10,46 +10,34 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/ca
 import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
 
-interface Member {
-  siteId: string;
-  rbacRole: string;
-}
-
-interface User {
-  id: string;
-  username: string;
-  mfaEnabled: boolean;
-  createdAt: string;
-  memberships: Member[];
-}
-
 const ROLES = ['Owner', 'Site-Admin', 'Operator', 'Viewer'];
 const controlClass =
   'flex h-9 rounded-md border border-border bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring';
 
 export default function UsersPage() {
-  const [users, setUsers] = useState<User[]>([]);
+  const { data: users = [] } = useUsers();
+  const { data: sites = [] } = useSites();
+  const userAction = useUserAction();
+  const createSite = useCreateSite();
   const [msg, setMsg] = useState('');
   const [inviteUser, setInviteUser] = useState('');
   const [inviteSite, setInviteSite] = useState('');
   const [inviteRole, setInviteRole] = useState('Viewer');
   const [newUsername, setNewUsername] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [siteName, setSiteName] = useState('');
+  const [siteOrg, setSiteOrg] = useState('');
   const { tr, locale } = useLocale();
 
-  async function refresh() {
-    const res = await api('/users');
-    if (res.ok) setUsers((await res.json()) as User[]);
-  }
-
-  useEffect(() => {
-    refresh().catch(() => setUsers([]));
-  }, []);
-
   async function call(path: string, method: string, body?: unknown) {
-    const res = await api(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
-    setMsg(res.ok ? JSON.stringify(await res.json()) : await errorMessage(tr, res));
-    refresh().catch(() => null);
+    try {
+      const parsed = await userAction.mutateAsync({ path, method, body });
+      setMsg(JSON.stringify(parsed ?? null));
+      return parsed;
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'failed');
+      return null;
+    }
   }
 
   return (
@@ -132,6 +120,55 @@ export default function UsersPage() {
             <Button type="submit">
               <UserPlus /> {tr('users.create')}
             </Button>
+          </form>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>{tr('sites.title')}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {sites.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{tr('sites.empty')}</p>
+          ) : (
+            <ul className="divide-y divide-border">
+              {sites.map((s) => (
+                <li key={s.id} className="flex items-center justify-between py-2 text-sm">
+                  <span className="font-medium">{s.name}</span>
+                  <span className="font-mono text-xs text-muted-foreground">{s.org} · {s.id.slice(0, 8)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              createSite.mutateAsync({ name: siteName, org: siteOrg || undefined }).then((created) => {
+                setSiteName('');
+                setSiteOrg('');
+                // Land directly in the new site: the creator is its Owner,
+                // so it is usable immediately with no picker round-trip.
+                if (created?.id) {
+                  try {
+                    localStorage.setItem('sentinel-site', created.id);
+                  } catch {
+                    /* private mode */
+                  }
+                  window.location.reload();
+                }
+              }).catch((err) => setMsg(err instanceof Error ? err.message : 'failed'));
+            }}
+            className="flex flex-wrap items-end gap-3"
+          >
+            <div className="space-y-2">
+              <Label htmlFor="site-name">{tr('sites.namePh')}</Label>
+              <Input id="site-name" placeholder={tr('sites.namePh')} value={siteName} onChange={(e) => setSiteName(e.target.value)} required />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="site-org">{tr('sites.orgPh')}</Label>
+              <Input id="site-org" placeholder={tr('sites.orgPh')} value={siteOrg} onChange={(e) => setSiteOrg(e.target.value)} />
+            </div>
+            <Button type="submit">{tr('sites.create')}</Button>
           </form>
         </CardContent>
       </Card>

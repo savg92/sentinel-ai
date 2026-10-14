@@ -107,6 +107,7 @@ services:
       CHANNEL_CONFIG_KEY_FILE: /run/secrets/channel_config_key
       AI_SERVICE_TOKEN_FILE: /run/secrets/ai_service_token
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false} # true when the API is served over TLS (Traefik)
+      MFA_ENFORCE: ${MFA_ENFORCE:-true} # false allows password-only login (not recommended)
       HARDWARE_PROFILE: auto # auto | development | budget | recommended | performance — see FR-HOS-03
       CORS_ORIGINS: ${CORS_ORIGINS:-https://sentinel.local} # comma-separated dashboard origins allowed to call the API
     secrets:

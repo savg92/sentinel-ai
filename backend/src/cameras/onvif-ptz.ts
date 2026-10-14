@@ -60,6 +60,83 @@ const VECTORS: Record<Exclude<PtzAction, 'stop' | 'preset'>, [number, number]> =
   right: [1, 0],
 };
 
+export interface OnvifDevice {
+  host: string;
+  port?: number;
+  /** Device-service path; IP Webcam and most firmwares serve everything here. */
+  path?: string;
+  username?: string;
+  password?: string;
+}
+
+function deviceUrl(d: OnvifDevice): string {
+  return `http://${d.host}:${d.port ?? 80}${d.path ?? '/onvif/device_service'}`;
+}
+
+async function soap(url: string, username: string | undefined, password: string | undefined, action: string, body: string): Promise<string> {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/soap+xml; charset=utf-8', SOAPAction: action },
+      body: envelope(username ? wsseHeader(username, password ?? '') : '', body),
+      signal: ctl.signal,
+    });
+    if (!res.ok) throw new Error(`onvif ${res.status}`);
+    return await res.text();
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+/** First match of <prefix:Tag>…</> tolerating any namespace prefix. */
+function tag(xml: string, tag: string): string | null {
+  const m = xml.match(new RegExp(`[\\w-]+:${tag}>([^<]+)<\\/[\\w-]+:${tag}>`));
+  return m ? m[1].trim() : null;
+}
+
+function allTags(xml: string, tag: string): string[] {
+  const out: string[] = [];
+  const re = new RegExp(`[\\w-]+:${tag}>([^<]+)<\\/[\\w-]+:${tag}>`, 'g');
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(xml)) !== null) out.push(m[1].trim());
+  return out;
+}
+
+/**
+ * Stream-URI discovery (06-api-spec §1.2): GetCapabilities → media XAddr →
+ * GetProfiles → GetStreamUri. Lets onboarding fill the RTSP field from just
+ * host/port/credentials — e.g. a phone running IP Webcam, whose ONVIF lives
+ * at http://<ip>:8080/onvif/device_service. Throws a plain Error when the
+ * device does not answer or speaks no ONVIF.
+ */
+export async function discoverStreamUri(device: OnvifDevice): Promise<{ rtspUrl: string; profileToken: string }> {
+  if (!device.host) throw new Error('onvif host required');
+  const base = deviceUrl(device);
+  const caps = await soap(base, device.username, device.password,
+    'http://www.onvif.org/ver10/device/wsdl/GetCapabilities',
+    `<GetCapabilities xmlns="http://www.onvif.org/ver10/device/wsdl"><Category>All</Category></GetCapabilities>`);
+  // Media XAddr lives inside its own block; fall back to the device URL
+  // (lightweight servers like IP Webcam answer every service on one path).
+  const mediaBlock = caps.match(/[\w-]+:Media>[\s\S]*?<\/[\w-]+:Media>/)?.[0] ?? '';
+  const mediaUrl = tag(mediaBlock, 'XAddr') ?? allTags(caps, 'XAddr')[0] ?? base;
+  const profiles = await soap(mediaUrl, device.username, device.password,
+    'http://www.onvif.org/ver10/media/wsdl/GetProfiles',
+    `<GetProfiles xmlns="http://www.onvif.org/ver10/media/wsdl"/>`);
+  const token = profiles.match(/Profiles[^>]*\btoken="([^"]+)"/)?.[1];
+  if (!token) throw new Error('onvif device returned no profiles');
+  const uriDoc = await soap(mediaUrl, device.username, device.password,
+    'http://www.onvif.org/ver10/media/wsdl/GetStreamUri',
+    `<GetStreamUri xmlns="http://www.onvif.org/ver10/media/wsdl">`
+    + `<StreamSetup><Stream xmlns="http://www.onvif.org/ver10/schema">RTP-Unicast</Stream>`
+    + `<Transport xmlns="http://www.onvif.org/ver10/schema"><Protocol>RTSP</Protocol></Transport></StreamSetup>`
+    + `<ProfileToken>${token}</ProfileToken></GetStreamUri>`);
+  const rtspUrl = tag(uriDoc, 'Uri');
+  if (!rtspUrl) throw new Error('onvif device returned no stream uri');
+  return { rtspUrl, profileToken: token };
+}
+
 export async function ptzRequest(target: PtzTarget, action: PtzAction, preset?: string, speed?: number): Promise<void> {
   const port = target.port ?? 80;
   const url = `http://${target.host}:${port}/onvif/ptz_service`;

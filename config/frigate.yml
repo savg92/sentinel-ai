@@ -1,14 +1,47 @@
-# Minimal Frigate stub — the backend provisions real cameras via the
-# Frigate HTTP API (FR-API-03); this file only needs to boot Frigate.
-# Full detection config is managed by the backend, never hand-edited.
+# Frigate cameras are file-configured (08-deployment.md §2): 0.18+ has no
+# stable per-camera API, so dashboard onboarding only attempts provisioning
+# and reports `provisioning: {ok, reason}`. Camera keys must equal the
+# Sentinel `frigate_id` (site-scoped on collision, e.g. `<site8>_<slug>`)
+# so MQTT events attach to the right Sentinel row instead of spawning
+# placeholder cameras.
 mqtt:
   enabled: true
   host: mosquitto
   port: 1883
   user: frigate
-  password: "{FRIGATE_MQTT_PASSWORD}"
+  password: '{FRIGATE_MQTT_PASSWORD}'
 
 go2rtc:
   streams: {}
 
-cameras: {}
+detect:
+  enabled: true
+
+cameras:
+  # "phone" display name, levam cr 27 site (Sentinel frigate_id 38d99320_phone).
+  # Per the app's help, RTSP is served on the same port as HTTP (8080).
+  # NOTE: RTSP/H264 was tried first and showed progressive green/pink
+  # macroblock corruption (UDP packet loss on Wi-Fi + long GOP + no TCP
+  # support in the app). MJPEG over HTTP carries independent JPEG frames, so
+  # temporal artifacts are impossible — a dropped packet costs one frame, not
+  # seconds of corruption. Costs more LAN bandwidth; worth it here.
+  38d99320_phone:
+    ffmpeg:
+      # Frigate defaults inject -rtsp_transport (invalid for HTTP inputs),
+      # so restate the global input_args minus that flag.
+      input_args: -avoid_negative_ts make_zero -fflags +genpts+discardcorrupt -timeout 5000000 -use_wallclock_as_timestamps 1
+      inputs:
+        - path: http://admin:test1234@192.168.1.42:8080/video
+          roles: [detect, record]
+  # Second phone view ("phone a52", same device, clean slug phone_a52):
+  # MJPEG for the same reasons.
+  phone_a52:
+    ffmpeg:
+      input_args: -avoid_negative_ts make_zero -fflags +genpts+discardcorrupt -timeout 5000000 -use_wallclock_as_timestamps 1
+      inputs:
+        - path: http://admin:test1234@192.168.1.42:8080/video
+          roles: [detect, record]
+    detect:
+      width: 1280
+      height: 720
+version: 0.18-0

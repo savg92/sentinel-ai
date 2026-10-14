@@ -1,8 +1,10 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { api, errorMessage } from '../../lib/api';
-import { ZoneEditor, type Point } from '../../components/ZoneEditor';
+import { useCameras } from '../../lib/queries/cameras';
+import { useCameraZones, useCreateZone, useDeleteZone } from '../../lib/queries/zones';
+import type { Point } from '../../components/ZoneEditor';
+import { ZoneEditor } from '../../components/ZoneEditor';
 import { useLocale } from '../../components/LocaleProvider';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
@@ -10,22 +12,12 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/ca
 import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
 
-interface Camera {
-  id: string;
-  name: string;
-}
-interface Zone {
-  id: string;
-  cameraId: string;
-  name: string;
-  polygonCoords: Point[];
-  threatMultiplier: number;
-}
-
 export default function ZonesPage() {
-  const [cameras, setCameras] = useState<Camera[]>([]);
+  const { data: cameras = [] } = useCameras();
   const [cameraId, setCameraId] = useState('');
-  const [zones, setZones] = useState<Zone[]>([]);
+  const { data: zones = [] } = useCameraZones(cameraId);
+  const createZone = useCreateZone(cameraId);
+  const deleteZone = useDeleteZone(cameraId);
   const [name, setName] = useState('');
   const [multiplier, setMultiplier] = useState('1.0');
   const [polygon, setPolygon] = useState<Point[]>([]);
@@ -33,23 +25,8 @@ export default function ZonesPage() {
   const { tr } = useLocale();
 
   useEffect(() => {
-    api('/cameras')
-      .then((r) => (r.ok ? r.json() : []))
-      .then((d) => {
-        const list = Array.isArray(d) ? d : [];
-        setCameras(list);
-        if (list.length > 0) setCameraId(list[0].id);
-      })
-      .catch(() => setCameras([]));
-  }, []);
-
-  useEffect(() => {
-    if (!cameraId) return;
-    api(`/cameras/${cameraId}/zones`)
-      .then((r) => (r.ok ? r.json() : []))
-      .then((d) => setZones(Array.isArray(d) ? d : []))
-      .catch(() => setZones([]));
-  }, [cameraId]);
+    if (!cameraId && cameras.length > 0) setCameraId(cameras[0].id);
+  }, [cameras, cameraId]);
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
@@ -58,24 +35,18 @@ export default function ZonesPage() {
       return;
     }
     if (polygon.length < 3) return;
-    const res = await api(`/cameras/${cameraId}/zones`, {
-      method: 'POST',
-      body: JSON.stringify({ name, polygonCoords: polygon, threatMultiplier: Number(multiplier) || 1.0 }),
-    });
-    if (res.ok) {
-      const created = (await res.json()) as Zone;
-      setZones((z) => [...z, created]);
+    try {
+      await createZone.mutateAsync({ name, polygonCoords: polygon, threatMultiplier: Number(multiplier) || 1.0 });
       setName('');
       setPolygon([]);
       setMsg('');
-    } else {
-      setMsg(await errorMessage(tr, res));
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'failed');
     }
   }
 
   async function remove(id: string) {
-    const res = await api(`/zones/${id}`, { method: 'DELETE' });
-    if (res.ok) setZones((z) => z.filter((zone) => zone.id !== id));
+    await deleteZone.mutateAsync(id).catch(() => null);
   }
 
   return (

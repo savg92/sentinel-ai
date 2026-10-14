@@ -1,52 +1,42 @@
 'use client';
 import { useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
-import { api, errorMessage } from '../../lib/api';
+import { useAuditLog, useAuditVerify } from '../../lib/queries/misc';
 import { formatDate } from '../../lib/format';
 import { useLocale } from '../../components/LocaleProvider';
 import { Button } from '../../components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
+import { Card, CardContent } from '../../components/ui/card';
 import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 
-interface Entry {
-  action: string;
-  targetType?: string;
-  userId?: string;
-  at: string;
-}
-
 export default function AuditPage() {
-  const [entries, setEntries] = useState<Entry[]>([]);
   const [user, setUser] = useState('');
   const [action, setAction] = useState('');
+  const [filters, setFilters] = useState({ user: '', action: '' });
   const [verdict, setVerdict] = useState('');
   const { tr, locale } = useLocale();
+  const { data: entries = [] } = useAuditLog(filters.user, filters.action, !!(filters.user || filters.action));
+  const verify = useAuditVerify();
 
   async function query() {
-    const q = new URLSearchParams();
-    if (user) q.set('user', user);
-    if (action) q.set('action', action);
-    const res = await api(`/audit-log?${q.toString()}`);
-    if (res.ok) setEntries((await res.json()) as Entry[]);
+    setFilters({ user, action });
   }
 
-  async function verify() {
-    const res = await api('/audit-log/verify');
-    if (!res.ok) {
-      setVerdict(await errorMessage(tr, res));
-      return;
+  async function runVerify() {
+    try {
+      const body = await verify.mutateAsync();
+      setVerdict(body.ok ? tr('audit.verifyOk', { n: body.checked }) : tr('audit.verifyBad', { id: body.brokenAt ?? '?', n: body.checked }));
+    } catch (err) {
+      setVerdict(err instanceof Error ? err.message : 'failed');
     }
-    const body = (await res.json()) as { ok: boolean; checked: number; brokenAt?: string };
-    setVerdict(body.ok ? tr('audit.verifyOk', { n: body.checked }) : tr('audit.verifyBad', { id: body.brokenAt ?? '?', n: body.checked }));
   }
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold tracking-tight">{tr('audit.title')}</h1>
-        <Button variant="secondary" onClick={() => verify().catch(() => setVerdict('failed'))}>
+        <Button variant="secondary" onClick={() => runVerify().catch(() => setVerdict('failed'))}>
           <ShieldCheck /> {tr('audit.verify')}
         </Button>
       </div>
@@ -56,7 +46,7 @@ export default function AuditPage() {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              query().catch(() => setEntries([]));
+              query().catch(() => null);
             }}
             className="mb-4 flex flex-wrap items-end gap-3"
           >

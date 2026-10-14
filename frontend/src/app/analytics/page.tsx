@@ -1,33 +1,20 @@
 'use client';
-import { useEffect, useState } from 'react';
-import { api } from '../../lib/api';
+import { useAnalyticsSummary } from '../../lib/queries/misc';
 import { formatDate, formatNumber } from '../../lib/format';
 import { useLocale } from '../../components/LocaleProvider';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 
-interface Summary {
-  trend: Array<{ day: string; events: number; avgThreat: number }>;
-  byCamera: Array<{ cameraId: string; name: string; events: number; avgThreat: number }>;
-  zones: Array<{ zoneId: string; name: string; cameraId: string; rules: number; threatMultiplier: number }>;
-  totals: { events: number; avgThreat: number };
-}
-
 export default function AnalyticsPage() {
-  const [data, setData] = useState<Summary | null>(null);
+  const { data, isLoading } = useAnalyticsSummary();
   const { tr, locale } = useLocale();
-
-  useEffect(() => {
-    api('/analytics/summary')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => setData(d as Summary | null))
-      .catch(() => setData(null));
-  }, []);
 
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold tracking-tight">{tr('analytics.title')}</h1>
-      {!data ? (
+      {isLoading ? (
+        <p className="text-sm text-muted-foreground">{tr('events.loading')}</p>
+      ) : !data ? (
         <p className="text-sm text-muted-foreground">{tr('analytics.empty')}</p>
       ) : (
         <>

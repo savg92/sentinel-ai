@@ -1,4 +1,4 @@
-import { BadRequestException, CanActivate, Controller, ExecutionContext, Get, HttpException, HttpStatus, Inject, Injectable, Module, NestInterceptor, Optional, Post, Body, CallHandler, SetMetadata } from '@nestjs/common';
+import { BadRequestException, CanActivate, Controller, Delete, ExecutionContext, Get, HttpException, HttpStatus, Inject, Injectable, Module, NestInterceptor, Optional, Param, Post, Body, CallHandler, Req, SetMetadata } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { Observable, from } from 'rxjs';
 import { Reflector } from '@nestjs/core';
@@ -72,6 +72,22 @@ export class TenantService {
     return ROLE_CAPABILITIES[role]?.includes(capability) ?? false;
   }
 
+  /**
+   * Site creation is picker-independent: any caller holding users.manage in
+   * at least one site (or a bootstrap user with zero memberships, mirroring
+   * bootstrapRole) may create sites. Scoping creation to the currently-picked
+   * site stranded users with an empty picker or a foreign site selected.
+   */
+  async canManageSites(userId: string): Promise<boolean> {
+    if (!this.prisma) return false;
+    const memberships = await this.prisma.membership.findMany({ where: { userId } });
+    if (memberships.length === 0) return true;
+    for (const m of memberships) {
+      if (await this.hasCapability(m.rbacRole, 'users.manage')) return true;
+    }
+    return false;
+  }
+
   async listSites() {
     const db = this.system ?? this.prisma;
     if (!db) return [];
@@ -97,6 +113,11 @@ export class TenantService {
     return this.prisma.site.create({ data: { name, org: org ?? 'default' } });
   }
 
+  async membershipCount(userId: string): Promise<number> {
+    if (!this.prisma) return 0;
+    return this.prisma.membership.count({ where: { userId } });
+  }
+
   async invite(userId: string, siteId: string, rbacRole: string) {
     if (!this.prisma) throw new HttpException('memberships require Postgres', HttpStatus.SERVICE_UNAVAILABLE);
     return this.prisma.membership.upsert({
@@ -104,6 +125,24 @@ export class TenantService {
       update: { rbacRole },
       create: { userId, siteId, rbacRole },
     });
+  }
+
+  /**
+   * Delete an empty site: refuses the default site and sites that still own
+   * cameras (move or delete those first), cascades memberships. Camera and
+   * event rows carry bare UUIDs (no FK), so nothing else blocks deletion —
+   * the trail keeps referencing the gone id, as with deleted users.
+   */
+  async deleteSite(siteId: string) {
+    if (!this.prisma) throw new HttpException('sites require Postgres', HttpStatus.SERVICE_UNAVAILABLE);
+    if (siteId === DEFAULT_SITE_ID) throw new BadRequestException('cannot delete the default site');
+    const existing = await this.prisma.site.findUnique({ where: { id: siteId } });
+    if (!existing) throw new BadRequestException('unknown site');
+    const cameras = await this.prisma.camera.count({ where: { siteId } });
+    if (cameras > 0) throw new HttpException('site still has cameras — move or delete them first', HttpStatus.CONFLICT);
+    await this.prisma.membership.deleteMany({ where: { siteId } });
+    await this.prisma.site.delete({ where: { id: siteId } });
+    return { id: siteId, deleted: true };
   }
 
   /**
@@ -166,6 +205,7 @@ export class TenantGuard implements CanActivate {
     const req = ctx.switchToHttp().getRequest<{
       headers: Record<string, string | undefined>;
       tenant?: TenantContext;
+      userId?: string;
     }>();
 
     const header = req.headers.authorization ?? '';
@@ -180,6 +220,9 @@ export class TenantGuard implements CanActivate {
       siteForbidden();
     }
     if (!sub) siteForbidden();
+    // Stashed for @NoSite() handlers (e.g. site creation) that authorize
+    // without a site-scoped tenant context.
+    req.userId = sub;
 
     if (this.reflector.getAllAndOverride<boolean>(NO_SITE_KEY, [ctx.getHandler(), ctx.getClass()])) return true;
 
@@ -220,9 +263,22 @@ export class SitesController {
   }
 
   @Post()
-  @RequireCapability('users.manage')
-  create(@Body() dto: CreateSiteDto) {
-    return this.tenants.createSite(dto.name, dto.org);
+  @NoSite()
+  async create(@Req() req: { userId?: string }, @Body() dto: CreateSiteDto) {
+    // Picker-independent: authorized by users.manage held in ANY site, not
+    // the currently-selected one. The creator becomes Owner of the new site
+    // so it is immediately usable instead of membership-stranded.
+    const sub = req.userId ?? '';
+    if (!sub || !(await this.tenants.canManageSites(sub))) siteForbidden();
+    // A bootstrap caller (zero memberships) reaches the default site only via
+    // bootstrapRole — granting them a first real membership would silently end
+    // that. Preserve their prior access with a default-site Owner grant: no
+    // escalation, they already had Owner there.
+    const hadZero = (await this.tenants.membershipCount(sub)) === 0;
+    const site = await this.tenants.createSite(dto.name, dto.org);
+    await this.tenants.invite(sub, (site as { id: string }).id, 'Owner');
+    if (hadZero) await this.tenants.invite(sub, DEFAULT_SITE_ID, 'Owner');
+    return site;
   }
 
   @Post('invite')
@@ -230,6 +286,17 @@ export class SitesController {
   invite(@Body() dto: InviteDto) {
     if (!isUuid(dto.userId) || !isUuid(dto.siteId)) throw new BadRequestException('userId and siteId must be UUIDs');
     return this.tenants.invite(dto.userId, dto.siteId, dto.rbacRole);
+  }
+
+  @Delete(':id')
+  async remove(@Req() req: { userId?: string }, @Param('id') id: string) {
+    // Only an Owner OF THE TARGET site may delete it (not merely a manager
+    // of whichever site is currently picked). Empty sites only; the default
+    // site is never deletable.
+    if (!isUuid(id)) throw new BadRequestException('site id must be a UUID');
+    const sub = req.userId ?? '';
+    if (!sub || (await this.tenants.roleFor(sub, id)) !== 'Owner') siteForbidden();
+    return this.tenants.deleteSite(id);
   }
 }
 

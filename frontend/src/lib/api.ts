@@ -60,6 +60,17 @@ export async function errorMessage(tr: (key: keyof Dict, vars?: Record<string, s
     return tr('auth.invalid');
   }
   if (res.status === 404) return tr('errors.notFound');
+  if (res.status === 400 || res.status === 409 || res.status === 422) {
+    // Caller-fixable errors (validation, duplicate names): surface the
+    // backend's message so the operator knows exactly what to change.
+    try {
+      const body = (await res.clone().json()) as { message?: string | string[] };
+      if (typeof body?.message === 'string') return body.message;
+      if (Array.isArray(body?.message)) return body.message.join('; ');
+    } catch {
+      /* fall through to status */
+    }
+  }
   return `failed (${res.status})`;
 }
 
@@ -97,17 +108,24 @@ function tryRefresh(): Promise<boolean> {
 
 export async function api(path: string, init: RequestInit = {}, opts: { siteId?: string } = {}) {
   const hadToken = !!accessToken || !!currentToken();
-  const send = (site?: string) =>
-    fetch(`${API}${path}`, {
-      ...init,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-        ...(site ? { 'X-Site-ID': site } : {}),
-        ...(init.headers ?? {}),
-      },
-      credentials: 'include', // HttpOnly refresh cookie (07-security.md §2.2)
-    });
+  const send = async (site?: string): Promise<Response> => {
+    try {
+      return await fetch(`${API}${path}`, {
+        ...init,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+          ...(site ? { 'X-Site-ID': site } : {}),
+          ...(init.headers ?? {}),
+        },
+        credentials: 'include', // HttpOnly refresh cookie (07-security.md §2.2)
+      });
+    } catch {
+      // Unreachable backend (down, CORS-blocked, DNS): callers see a failed
+      // response instead of an unhandled rejection killing the interaction.
+      return new Response(null, { status: 0 });
+    }
+  };
   const res = await send(currentSite(opts.siteId));
   if (res.status === 401) {
     // Try refresh once (shared across concurrent callers), then retry.

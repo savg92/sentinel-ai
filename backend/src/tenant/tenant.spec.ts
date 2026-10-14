@@ -82,3 +82,43 @@ describe('TenantGuard (FR-MT-02/03)', () => {
     await expect(guard.canActivate(ctx)).resolves.toBe(true);
   });
 });
+
+describe('TenantService.deleteSite', () => {
+  const svc = (db: unknown) => new TenantService(db as never);
+  const baseDb = () => ({
+    site: { findUnique: async () => ({ id: 's9' }), delete: async ({ where }: { where: { id: string } }) => where },
+    camera: { count: async () => 0 },
+    membership: { deleteMany: async () => ({ count: 1 }) },
+  });
+
+  it('refuses the default site', async () => {
+    await expect(svc(baseDb()).deleteSite('00000000-0000-0000-0000-000000000001')).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('refuses unknown sites', async () => {
+    const db = baseDb();
+    db.site.findUnique = async () => null as never;
+    await expect(svc(db).deleteSite('s9')).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('refuses sites that still own cameras', async () => {
+    const db = baseDb();
+    db.camera.count = async () => 2;
+    await expect(svc(db).deleteSite('s9')).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('cascades memberships and deletes empty sites', async () => {
+    const seen: string[] = [];
+    const db = baseDb();
+    db.membership.deleteMany = (async ({ where }: { where: { siteId: string } }) => {
+      seen.push(`members:${where.siteId}`);
+      return { count: 1 };
+    }) as never;
+    db.site.delete = (async ({ where }: { where: { id: string } }) => {
+      seen.push(`site:${where.id}`);
+      return where;
+    }) as never;
+    await expect(svc(db).deleteSite('s9')).resolves.toEqual({ id: 's9', deleted: true });
+    expect(seen).toEqual(['members:s9', 'site:s9']);
+  });
+});

@@ -7,6 +7,7 @@ import {
   Activity,
   Bell,
   Camera,
+  Eye,
   Gauge,
   KeyRound,
   LayoutDashboard,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { api, clearAccessToken } from '../lib/api';
+import { useSites } from '../lib/queries/misc';
 import { cn } from '../lib/utils';
 import type { Dict } from '../lib/format';
 import { LanguageSwitch, useLocale } from './LocaleProvider';
@@ -27,6 +29,7 @@ import { Separator } from './ui/separator';
 const LINKS: Array<{ href: string; key: keyof Dict; icon: typeof LayoutDashboard }> = [
   { href: '/', key: 'nav.dashboard', icon: LayoutDashboard },
   { href: '/cameras', key: 'nav.cameras', icon: Camera },
+  { href: '/watch', key: 'nav.watch', icon: Eye },
   { href: '/zones', key: 'nav.zones', icon: Shapes },
   { href: '/rules', key: 'nav.rules', icon: SlidersHorizontal },
   { href: '/events', key: 'nav.events', icon: Activity },
@@ -43,7 +46,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { tr } = useLocale();
   const [siteId, setSiteId] = useState('');
-  const [sites, setSites] = useState<Array<{ id: string; org: string; name: string }>>([]);
+  const { data: sites = [] } = useSites();
 
   useEffect(() => {
     const onExpired = () => {
@@ -61,22 +64,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     } catch {
       /* private mode */
     }
-    // Site roster is readable with auth alone — a picker beats pasting UUIDs.
-    api('/sites')
-      .then((r) => (r.ok ? r.json() : []))
-      .then((d) => {
-        const list = Array.isArray(d) ? d : [];
-        setSites(list);
-        // Single-site deployments select themselves: no banner, no friction.
-        if (!stored && list.length === 1) changeSite(list[0].id);
-        else setSiteId(stored);
-      })
-      .catch(() => {
-        setSites([]);
-        setSiteId(stored);
-      });
+    // Single-site deployments select themselves: no banner, no friction.
+    if (!stored && sites.length === 1) changeSite(sites[0].id);
+    else setSiteId(stored);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pathname]);
+  }, [pathname, sites]);
 
   if (pathname.startsWith('/login')) {
     return <main className="min-h-screen p-6 lg:p-8">{children}</main>;
@@ -90,6 +82,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     } catch {
       /* private mode */
     }
+    // Every route fetches site-scoped data on mount: a full reload is the
+    // only way to guarantee nothing renders another site's leftovers.
+    window.location.reload();
   };
 
   const activeSite = sites.find((s) => s.id === siteId);

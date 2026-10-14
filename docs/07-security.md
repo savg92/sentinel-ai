@@ -83,10 +83,11 @@ Tenant-isolation notes: Postgres RLS (`current_setting('app.site_id')` policies 
 
 Per-tenant audit rule: every audit entry carries `audit_log.site_id` with the 1-year minimum retention retained; cross-site reads require Owner.
 
-### 2.6 Multi-Factor Authentication (Milestone 4 — enforced)
+### 2.6 Multi-Factor Authentication (Milestone 4 — enforced, mandatory)
 
 - **Method**: TOTP (RFC 6238, SHA1, 30s step, 6 digits, ±1 step window) with per-user base32 secrets (`users.mfa_secret`, random 20 bytes) and constant-time code compare.
-- **Enrollment** (authenticated): `POST /auth/mfa/setup` returns the secret plus an `otpauth://` URL for the authenticator app; `POST /auth/mfa/enable {code}` flips `users.mfa_enabled` only after a valid code; `POST /auth/mfa/disable {code}` clears both columns after a valid code.
+- **Mandatory enrollment** (`MFA_ENFORCE`, default true; set to `false` to allow password-only login): a password-valid but unenrolled user receives `{mfaSetupRequired: true, mfaToken, secret, otpauthUrl}` instead of tokens and must complete enrollment (setup → enable → verify) before any session is issued. There is no opt-out path while enforcement is on.
+- **Enrollment** (authenticated, or pre-auth via `mfaToken`): `POST /auth/mfa/setup` returns the secret plus an `otpauth://` URL for the authenticator app; `POST /auth/mfa/enable {code[, mfaToken]}` flips `users.mfa_enabled` only after a valid code; `POST /auth/mfa/disable {code}` clears both columns after a valid code.
 - **Login**: password-valid but MFA-enrolled users receive `{mfaRequired: true, mfaToken}` (5-minute `typ: mfa` JWT, no session rights) instead of tokens; `POST /auth/mfa/verify {mfaToken, code}` exchanges a valid code for the access token plus refresh cookie. Both endpoints rate-limited at 5/min/IP (§4).
 - **Recovery**: no self-service bypass — a locked-out user is reset by direct DB update (`mfa_enabled = false, mfa_secret = NULL`) over an already-authenticated admin session or host shell, and the reset is audit-logged (`mfa.enable` / `mfa.disable` / `login.mfa` / `login.mfa.failure`).
 
@@ -123,6 +124,8 @@ Per SRS NFR-SEC-05, the following actions are written to `audit_log` (`05-data-m
 Audit log entries are retained for a minimum of 1 year regardless of general event retention settings (`05-data-model.md` §4), since they exist specifically to support after-the-fact security review. The retention worker prunes older rows nightly (`AUDIT_RETENTION_DAYS`, default 365).
 
 Tamper evidence: every row carries `prev_hash`/`entry_hash` chained by sha256 over the previous hash plus the canonical row, written through a serialized queue so concurrent requests cannot fork the chain. `GET /audit-log/verify` recomputes the chain and reports the first break, if any. Rows predating the chain (NULL hashes) are skipped, never failed.
+
+Immutability: the trail must survive user lifecycle — `audit_log.user_id` carries **no foreign key** (migration 012 dropped `ON DELETE SET NULL`, which rewrote login rows of deleted users and broke the chain). Deleting a user leaves their UUID in recorded rows; history is never mutated.
 
 ---
 

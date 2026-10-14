@@ -70,6 +70,12 @@ export class AuthController {
       this.audit.record('login.success', 'user', user.id);
       void req;
       if (user.mfaEnabled) return { mfaRequired: true, mfaToken: this.auth.signMfa(user.id) };
+      // MFA is mandatory (07-security.md §2.6): password-valid but unenrolled
+      // users must enroll before any token is issued — no opt-out path.
+      if (process.env.MFA_ENFORCE !== 'false') {
+        const setup = await this.auth.beginMfa(user.id, user.username);
+        return { mfaSetupRequired: true, mfaToken: this.auth.signMfa(user.id), ...setup };
+      }
       setRefreshCookie(res, await this.auth.issueRefresh(user.id));
       return { accessToken: this.auth.signAccess(user.id, user.username) };
     } catch {
@@ -105,6 +111,24 @@ export class AuthController {
     return { sub: payload.sub, username: payload.username ?? 'user' };
   }
 
+  /**
+   * Enrollment-time subject: a full access token, or the short-lived mfa
+   * token issued at login when enforcement caught an unenrolled user.
+   * Disable stays access-only — there is nothing to verify against otherwise.
+   */
+  private async enrollmentSubject(req: Request, mfaToken?: string): Promise<{ sub: string; username: string }> {
+    if (mfaToken) {
+      try {
+        const payload = await this.jwt.verifyAsync<{ sub: string; typ?: string }>(mfaToken);
+        if (payload.typ !== 'mfa' || !payload.sub) throw new Error('not an mfa token');
+        return { sub: payload.sub, username: 'user' };
+      } catch {
+        throw new UnauthorizedException('invalid mfa token');
+      }
+    }
+    return this.subject(req);
+  }
+
   @Get('mfa/status')
   @NoSite()
   @HttpCode(200)
@@ -113,17 +137,23 @@ export class AuthController {
     return this.auth.mfaStatus(sub);
   }
 
+  @Public()
   @Post('mfa/setup')
   @NoSite()
   @HttpCode(200)
-  async mfaSetup(@Req() req: Request) {
-    const { sub, username } = this.subject(req);
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  async mfaSetup(@Req() req: Request, @Body() dto: { mfaToken?: string }) {
+    const { sub, username } = await this.enrollmentSubject(req, dto?.mfaToken);
     return this.auth.beginMfa(sub, username);
-  }  @Post('mfa/enable')
+  }
+
+  @Public()
+  @Post('mfa/enable')
   @NoSite()
   @HttpCode(200)
-  async mfaEnable(@Req() req: Request, @Body() dto: MfaCodeDto) {
-    const { sub } = this.subject(req);
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  async mfaEnable(@Req() req: Request, @Body() dto: MfaCodeDto & { mfaToken?: string }) {
+    const { sub } = await this.enrollmentSubject(req, dto?.mfaToken);
     if (!(await this.auth.setMfa(sub, dto.code, true))) throw new UnauthorizedException('invalid mfa code');
     this.audit.record('mfa.enable', 'user', sub);
     return { mfaEnabled: true };

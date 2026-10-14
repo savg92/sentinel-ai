@@ -21,7 +21,8 @@ Read bottom-up: unit tests are the largest, fastest, most numerous layer; each l
 ## 2. Test Execution Details
 
 ### 2.1 Unit Testing
-- **Scope**: Rule Engine logic, threat scoring calculation ($S_{\text{threat}}$ per `04-ai-design.md` §3), configuration parsers, Argon2id password hashing utilities, JWT signing/verification helpers, retention/partitioning date-math utilities.
+- **Scope**: Rule Engine logic, threat scoring calculation ($S_{\text{threat}}$ per `04-ai-design.md` §3), configuration parsers, Argon2id password hashing utilities, JWT signing/verification helpers, retention/partitioning date-math utilities, TanStack Query hooks (query clients, mutation behavior, query key factories), and `api-client.ts` typed response handling.
+- **Frontend query testing**: Each `lib/queries/` hook is validated with mock `apiJson` responses to ensure query keys, enabled conditions, stale time, and mutation invalidation patterns work correctly.
 - **Frameworks**: Jest / Vitest (TypeScript), pytest (Python).
 - **Coverage Target**: $> 85\%$ line coverage on core business logic.
 

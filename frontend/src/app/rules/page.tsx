@@ -1,7 +1,10 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { api, errorMessage } from '../../lib/api';
+import { useCameras } from '../../lib/queries/cameras';
+import { useCameraZones } from '../../lib/queries/zones';
+import { useCreateRule, useDeleteRule, useRules, useToggleRule } from '../../lib/queries/rules';
+import type { Rule } from '../../lib/types';
 import { useLocale } from '../../components/LocaleProvider';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
@@ -9,70 +12,30 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/ca
 import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
 
-interface Camera {
-  id: string;
-  name: string;
-}
-interface Zone {
-  id: string;
-  name: string;
-}
-interface Rule {
-  id: string;
-  name: string;
-  cameraId: string | null;
-  zoneId: string | null;
-  objectType: string;
-  timeStart: string | null;
-  timeEnd: string | null;
-  minThreatScore: number;
-  enabled: boolean;
-}
-
 const controlClass =
   'flex h-9 w-full rounded-md border border-border bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring';
 
 export default function RulesPage() {
-  const [rules, setRules] = useState<Rule[]>([]);
-  const [cameras, setCameras] = useState<Camera[]>([]);
-  const [zones, setZones] = useState<Zone[]>([]);
+  const { data: rules = [] } = useRules();
+  const { data: cameras = [] } = useCameras();
   const [name, setName] = useState('');
   const [cameraId, setCameraId] = useState('');
   const [zoneId, setZoneId] = useState('');
+  const { data: zones = [] } = useCameraZones(cameraId);
   const [objectType, setObjectType] = useState('person');
   const [timeStart, setTimeStart] = useState('');
   const [timeEnd, setTimeEnd] = useState('');
   const [minScore, setMinScore] = useState('0');
   const [msg, setMsg] = useState('');
   const { tr } = useLocale();
-
-  useEffect(() => {
-    api('/rules')
-      .then((r) => (r.ok ? r.json() : []))
-      .then((d) => setRules(Array.isArray(d) ? d : []))
-      .catch(() => setRules([]));
-    api('/cameras')
-      .then((r) => (r.ok ? r.json() : []))
-      .then((d) => setCameras(Array.isArray(d) ? d : []))
-      .catch(() => setCameras([]));
-  }, []);
-
-  useEffect(() => {
-    if (!cameraId) {
-      setZones([]);
-      return;
-    }
-    api(`/cameras/${cameraId}/zones`)
-      .then((r) => (r.ok ? r.json() : []))
-      .then((d) => setZones(Array.isArray(d) ? d : []))
-      .catch(() => setZones([]));
-  }, [cameraId]);
+  const createRule = useCreateRule();
+  const toggleRule = useToggleRule();
+  const deleteRule = useDeleteRule();
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
-    const res = await api('/rules', {
-      method: 'POST',
-      body: JSON.stringify({
+    try {
+      await createRule.mutateAsync({
         name,
         cameraId: cameraId || undefined,
         zoneId: zoneId || undefined,
@@ -80,26 +43,20 @@ export default function RulesPage() {
         timeStart: timeStart || undefined,
         timeEnd: timeEnd || undefined,
         minThreatScore: Number(minScore) || 0,
-      }),
-    });
-    if (res.ok) {
-      const created = (await res.json()) as Rule;
-      setRules((r) => [...r, created]);
+      });
       setName('');
       setMsg('');
-    } else {
-      setMsg(await errorMessage(tr, res));
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'failed');
     }
   }
 
   async function toggle(rule: Rule) {
-    const res = await api(`/rules/${rule.id}/enable`, { method: 'PATCH', body: JSON.stringify({ enabled: !rule.enabled }) });
-    if (res.ok) setRules((rs) => rs.map((r) => (r.id === rule.id ? { ...r, enabled: !r.enabled } : r)));
+    await toggleRule.mutateAsync(rule).catch(() => null);
   }
 
   async function remove(id: string) {
-    const res = await api(`/rules/${id}`, { method: 'DELETE' });
-    if (res.ok) setRules((rs) => rs.filter((r) => r.id !== id));
+    await deleteRule.mutateAsync(id).catch(() => null);
   }
 
   return (

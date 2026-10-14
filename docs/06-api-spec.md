@@ -11,12 +11,13 @@ Enforced by the global `TenantGuard` (see ADR-009). Every site-scoped request ca
 ### 1.1 Authentication & System
 | Method | Endpoint | Description | Auth Required |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/auth/login` | Authenticate user, return JWT access token & HTTP-only refresh cookie | No |
+| `POST` | `/auth/login` | Authenticate user; returns tokens, or an MFA step (`mfaRequired` + `mfaToken`, or `mfaSetupRequired` + `mfaToken` + `secret` + `otpauthUrl` when enforcement catches an unenrolled user) | No |
 | `POST` | `/auth/refresh` | Rotate the refresh cookie (parent revoked, child minted; reuse revokes the family) and return a new access token | No |
 | `POST` | `/auth/logout` | Revoke the current refresh session and clear the cookie | No |
 | `POST` | `/auth/password` | Rotate the password (current verified, Argon2id re-hash, all sessions revoked) | Yes |
-| `POST` | `/auth/mfa/setup` | Start TOTP enrollment, return secret + `otpauth://` URL (`07-security.md` §2.6) | Yes |
-| `GET` | `/auth/mfa/status` | Current MFA enrollment state (`{mfaEnabled}`) for the caller | Yes || `POST` | `/auth/mfa/enable` | Verify a TOTP code and enforce MFA for the user | Yes |
+| `POST` | `/auth/mfa/setup` | Start TOTP enrollment, return secret + `otpauth://` URL (`07-security.md` §2.6); accepts an `mfaToken` for pre-auth enrollment | Yes |
+| `GET` | `/auth/mfa/status` | Current MFA enrollment state (`{mfaEnabled}`) for the caller | Yes |
+| `POST` | `/auth/mfa/enable` | Verify a TOTP code and enforce MFA for the user; accepts an `mfaToken` for first enrollment | Yes |
 | `POST` | `/auth/mfa/disable` | Verify a TOTP code and clear MFA enrollment | Yes |
 | `POST` | `/auth/mfa/verify` | Exchange a 5-minute `mfaToken` plus TOTP code for tokens (second login step) | No |
 | `GET` | `/system/health` | Aggregated health: CPU, RAM, disk, per-camera online/offline, AI subsystem status | Yes |
@@ -29,17 +30,22 @@ Enforced by the global `TenantGuard` (see ADR-009). Every site-scoped request ca
 | `PUT` | `/users/sites/:siteId/members/:userId` | Set a membership RBAC role (`Owner`/`Site-Admin`/`Operator`/`Viewer`) | Yes |
 | `DELETE` | `/users/sites/:siteId/members/:userId` | Remove a site membership | Yes |
 | `GET` | `/sites` | List sites (readable with auth alone) | Yes |
-| `POST` | `/sites` | Create a site | Yes |
+| `POST` | `/sites` | Create a site (no site header needed; caller must hold `users.manage` in any site; creator becomes Owner of the new site) | Yes |
+| `DELETE` | `/sites/:id` | Delete an empty site (Owner of the target site only; default never; 409 while cameras remain; memberships cascade) | Yes |
 | `POST` | `/sites/invite` | Invite a user to a site with an RBAC role | Yes |
 
 ### 1.2 Cameras & Live Streams
 | Method | Endpoint | Description | Auth Required |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/cameras` | List all registered video sources and live stream URLs | Yes |
-| `POST` | `/cameras` | Register a new camera (`name`, `rtsp_url` or ONVIF details, `source_type`); provisions it in Frigate without manual config edits (FR-API-03) | Yes |
+| `GET` | `/cameras/:id` | One camera: resolves the name directly (403 cross-site, 404 unknown — detail pages never fall back to a raw id) | Yes |
+| `POST` | `/cameras` | Register a new camera (`name`, `rtsp_url` or ONVIF details, `source_type`); provisions it in Frigate without manual config edits (FR-API-03). Display names are per-site: the Frigate key keeps the clean slug on first claim and falls back to `<site8>_<slug>` on collision; a scoped collision is 409, never 500 | Yes |
+| `POST` | `/cameras/discover/onvif` | ONVIF stream discovery: `host`/`port?`/`username?`/`password?` → `{rtspUrl, profileToken}` via GetCapabilities → GetProfiles → GetStreamUri (fills the add form; `cameras.manage` in current site) | Yes |
 | `PUT` | `/cameras/:id` | Update camera name, connection details, or `retention_days` | Yes |
 | `DELETE` | `/cameras/:id` | Remove a camera (does not delete existing Frigate recordings) | Yes |
-| `GET` | `/cameras/:id/stream` | Get go2rtc WebRTC SDP configuration for direct streaming (MJPEG fallback if WebRTC unavailable) | Yes |
+| `GET` | `/cameras/:id/stream` | Live-view descriptor (MJPEG proxied through the backend, no direct camera/broker access needed) | Yes |
+| `GET` | `/cameras/:id/mjpeg` | Live MJPEG multipart stream: Frigate `latest.jpg` snapshots re-emitted ~2fps; authenticates with a short-lived `?t=` view token (browser `<img>` tags cannot send `Authorization` headers), 400 otherwise | Yes |
+| `GET` | `/cameras/:id/mjpeg-token` | Mint a 10-minute camera+site-bound view token for the live player (membership-checked) | Yes |
 | `GET` | `/cameras/:id/recordings` | Proxy/link to Frigate-managed recordings for a given time range (`from`, `to`) — playback (FR-API-04) | Yes |
 | `GET` | `/cameras/:id/storage-estimate` | Estimated storage usage/runway based on resolution, bitrate, and `retention_days` (FR-STORE-01) | Yes |
 | `POST` | `/cameras/:id/ptz` | Drive a PTZ-capable ONVIF camera (`action`: up/down/left/right/stop/preset) — 400 without ONVIF control-plane details | Yes |

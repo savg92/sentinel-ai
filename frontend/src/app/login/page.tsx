@@ -15,6 +15,8 @@ export default function LoginPage() {
   const [msg, setMsg] = useState('');
   const [mfaToken, setMfaToken] = useState('');
   const [mfaCode, setMfaCode] = useState('');
+  const [setupSecret, setSetupSecret] = useState('');
+  const [setupUrl, setSetupUrl] = useState('');
   const { tr } = useLocale();
   const router = useRouter();
 
@@ -22,12 +24,25 @@ export default function LoginPage() {
     e.preventDefault();
     const res = await api('/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) });
     if (res.ok) {
-      const body = (await res.json()) as { accessToken?: string; mfaRequired?: boolean; mfaToken?: string };
+      const body = (await res.json()) as {
+        accessToken?: string;
+        mfaRequired?: boolean;
+        mfaSetupRequired?: boolean;
+        mfaToken?: string;
+        secret?: string;
+        otpauthUrl?: string;
+      };
       if (body.accessToken) {
         setAccessToken(body.accessToken);
         router.push('/');
-      } else if (body.mfaRequired && body.mfaToken) {
+      } else if (body.mfaToken) {
+        // Second step: existing enrollment (mfaRequired) or mandatory first
+        // enrollment (mfaSetupRequired) — both finish through the same code.
         setMfaToken(body.mfaToken);
+        if (body.mfaSetupRequired) {
+          setSetupSecret(body.secret ?? '');
+          setSetupUrl(body.otpauthUrl ?? '');
+        }
         setMsg(tr('auth.mfaTitle'));
         return;
       } else {
@@ -43,11 +58,21 @@ export default function LoginPage() {
 
   async function submitMfa(e: React.FormEvent) {
     e.preventDefault();
+    // Mandatory-enrollment logins must enroll before verifying: same code,
+    // enable first (idempotent once enabled), then verify into a session.
+    if (setupSecret) {
+      const enable = await api('/auth/mfa/enable', { method: 'POST', body: JSON.stringify({ mfaToken, code: mfaCode }) });
+      if (!enable.ok) {
+        setMsg(tr('auth.invalid'));
+        return;
+      }
+    }
     const res = await api('/auth/mfa/verify', { method: 'POST', body: JSON.stringify({ mfaToken, code: mfaCode }) });
     if (res.ok) {
       const body = (await res.json()) as { accessToken?: string };
       if (body.accessToken) setAccessToken(body.accessToken);
       setMfaToken('');
+      setSetupSecret('');
       router.push('/');
     } else {
       setMsg(tr('auth.invalid'));
@@ -80,6 +105,14 @@ export default function LoginPage() {
             </form>
           ) : (
             <form onSubmit={submitMfa} className="space-y-4">
+              {setupSecret && (
+                <div className="space-y-2 text-sm">
+                  <p>{tr('mfa.secretLabel')}: <code className="rounded bg-muted px-1 py-0.5 font-mono">{setupSecret}</code></p>
+                  <p className="break-all">
+                    {tr('mfa.urlLabel')}: <code className="rounded bg-muted px-1 py-0.5 font-mono">{setupUrl}</code>
+                  </p>
+                </div>
+              )}
               <div className="space-y-2">
                 <Label htmlFor="mfa">{tr('auth.mfaPlaceholder')}</Label>
                 <Input id="mfa" placeholder={tr('auth.mfaPlaceholder')} value={mfaCode} onChange={(e) => setMfaCode(e.target.value)} required inputMode="numeric" />

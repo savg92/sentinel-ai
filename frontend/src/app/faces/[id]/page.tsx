@@ -1,7 +1,10 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Upload } from 'lucide-react';
-import { api, getAccessToken } from '../../../lib/api';
+import { apiJson } from '../../../lib/api-client';
+import { qk } from '../../../lib/query-keys';
+import { getAccessToken } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
 import { useLocale } from '../../../components/LocaleProvider';
 import { Badge } from '../../../components/ui/badge';
@@ -27,41 +30,47 @@ interface History {
 }
 
 export default function FaceDetail({ params }: { params: { id: string } }) {
-  const [history, setHistory] = useState<History | null>(null);
+  const { data: history } = useQuery({
+    queryKey: qk.faceHistory(params.id),
+    queryFn: () => apiJson<History>(`/faces/profiles/${params.id}/history`),
+    enabled: !!params.id,
+  });
+  const qc = useQueryClient();
   const [msg, setMsg] = useState('');
   const { tr, locale } = useLocale();
+  const enroll = useMutation({
+    mutationFn: async (file: File) => {
+      const form = new FormData();
+      form.append('image', file);
+      const site = (() => {
+        try {
+          return localStorage.getItem('sentinel-site') ?? '';
+        } catch {
+          return '';
+        }
+      })();
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000/api/v1'}/faces/profiles/${params.id}/enroll`, {
+        method: 'POST',
+        headers: { ...(getAccessToken() ? { Authorization: `Bearer ${getAccessToken()}` } : {}), ...(site ? { 'X-Site-ID': site } : {}) },
+        body: form,
+        credentials: 'include',
+      });
+      if (!res.ok) throw new Error(`failed (${res.status})`);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.faceHistory(params.id) }),
+  });
 
-  async function refresh() {
-    const res = await api(`/faces/profiles/${params.id}/history`);
-    if (res.ok) setHistory((await res.json()) as History);
-  }
-
-  useEffect(() => {
-    refresh().catch(() => setHistory(null));
-  }, [params.id]);
-
-  async function enroll(e: React.FormEvent<HTMLFormElement>) {
+  async function onEnroll(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const input = e.currentTarget.querySelector('input[type=file]') as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
-    const form = new FormData();
-    form.append('image', file);
-    const site = (() => {
-      try {
-        return localStorage.getItem('sentinel-site') ?? '';
-      } catch {
-        return '';
-      }
-    })();
-    const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000/api/v1'}/faces/profiles/${params.id}/enroll`, {
-      method: 'POST',
-      headers: { ...(getAccessToken() ? { Authorization: `Bearer ${getAccessToken()}` } : {}), ...(site ? { 'X-Site-ID': site } : {}) },
-      body: form,
-      credentials: 'include',
-    });
-    setMsg(res.ok ? tr('faces.enrolled') : tr('faces.enrollFailed', { status: res.status }));
-    refresh().catch(() => null);
+    try {
+      await enroll.mutateAsync(file);
+      setMsg(tr('faces.enrolled'));
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : tr('faces.enrollFailed', { status: 0 }));
+    }
   }
 
   if (!history) return <p className="text-sm text-muted-foreground">{tr('faces.loading')}</p>;
@@ -78,7 +87,7 @@ export default function FaceDetail({ params }: { params: { id: string } }) {
           <CardTitle>{tr('faces.enrollTitle')}</CardTitle>
         </CardHeader>
         <CardContent>
-          <form onSubmit={enroll} className="flex flex-wrap items-center gap-3">
+          <form onSubmit={onEnroll} className="flex flex-wrap items-center gap-3">
             <Input type="file" accept="image/*" required className="max-w-xs" />
             <Button type="submit">
               <Upload /> {tr('faces.uploadEnroll')}
