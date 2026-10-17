@@ -37,14 +37,15 @@ Enforced by the global `TenantGuard` (see ADR-009). Every site-scoped request ca
 ### 1.2 Cameras & Live Streams
 | Method | Endpoint | Description | Auth Required |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/cameras` | List all registered video sources and live stream URLs | Yes |
+| `GET` | `/cameras` | List all registered video sources and live stream URLs (includes `area_ids` — a camera may belong to several areas) | Yes |
 | `GET` | `/cameras/:id` | One camera: resolves the name directly (403 cross-site, 404 unknown — detail pages never fall back to a raw id) | Yes |
-| `POST` | `/cameras` | Register a new camera (`name`, `rtsp_url` or ONVIF details, `source_type`); provisions it in Frigate without manual config edits (FR-API-03). Display names are per-site: the Frigate key keeps the clean slug on first claim and falls back to `<site8>_<slug>` on collision; a scoped collision is 409, never 500 | Yes |
+| `POST` | `/cameras` | Register a new camera (`name`, `rtsp_url` or ONVIF details, `source_type`); provisions it in Frigate without manual config edits (FR-API-03). Display names are per-site: the Frigate key keeps the clean slug on first claim and falls back to `<site8>_<slug>` on collision; a scoped collision is 409, never 500. Names are sanitized to a valid Frigate key (`test-mjpeg` → `test_mjpeg`). Provisioning is gated: URL preflight (HTTP ranged GET / RTSP OPTIONS+DESCRIBE with Digest challenge-response), duplicate-RTSP rejection, then restart Frigate and require real frames — otherwise the write is rolled back. Response carries `provisioning: {ok, reason}` | Yes |
 | `POST` | `/cameras/discover/onvif` | ONVIF stream discovery: `host`/`port?`/`username?`/`password?` → `{rtspUrl, profileToken}` via GetCapabilities → GetProfiles → GetStreamUri (fills the add form; `cameras.manage` in current site) | Yes |
-| `PUT` | `/cameras/:id` | Update camera name, connection details, or `retention_days` | Yes |
-| `DELETE` | `/cameras/:id` | Remove a camera (does not delete existing Frigate recordings) | Yes |
+| `PUT` | `/cameras/:id` | Update camera name, connection details, or `retention_days`. Rejects `***`-redacted URLs with 400 (the list/detail endpoints redact credentials, so a blind edit would otherwise store literal stars and brick the camera) | Yes |
+| `POST` | `/cameras/:id/provision` | Re-run provisioning for an existing row (manual reconnect after a phone returns or a deferred add): same gates as `POST /cameras`, `provisioning: {ok, reason}` returned. Can take minutes — it restarts Frigate and waits for frames | Yes |
+| `DELETE` | `/cameras/:id` | Remove a camera and its dependent Sentinel rows (bookmarks, notification log, detection events — NO ACTION FKs, deleted first in order); deprovisions the managed Frigate block by default (never touches Frigate recordings) | Yes |
 | `GET` | `/cameras/:id/stream` | Live-view descriptor (MJPEG proxied through the backend, no direct camera/broker access needed) | Yes |
-| `GET` | `/cameras/:id/mjpeg` | Live MJPEG multipart stream: Frigate `latest.jpg` snapshots re-emitted ~2fps; authenticates with a short-lived `?t=` view token (browser `<img>` tags cannot send `Authorization` headers), 400 otherwise | Yes |
+| `GET` | `/cameras/:id/mjpeg` | Live MJPEG multipart stream: Frigate `latest.jpg` snapshots polled every 150ms with unchanged frames suppressed; camera/site authorization happens once at stream start (no per-frame DB work). Authenticates with a short-lived `?t=` view token (browser `<img>` tags cannot send `Authorization` headers), 400 otherwise | Yes |
 | `GET` | `/cameras/:id/mjpeg-token` | Mint a 10-minute camera+site-bound view token for the live player (membership-checked) | Yes |
 | `GET` | `/cameras/:id/recordings` | Proxy/link to Frigate-managed recordings for a given time range (`from`, `to`) — playback (FR-API-04) | Yes |
 | `GET` | `/cameras/:id/storage-estimate` | Estimated storage usage/runway based on resolution, bitrate, and `retention_days` (FR-STORE-01) | Yes |
@@ -55,12 +56,27 @@ Enforced by the global `TenantGuard` (see ADR-009). Every site-scoped request ca
 ### 1.3 Zones (FR-RES-01)
 | Method | Endpoint | Description | Auth Required |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/cameras/:id/zones` | List zones defined for a camera | Yes |
-| `POST` | `/cameras/:id/zones` | Create a polygonal zone (`name`, `polygon_coords`, `threat_multiplier`) | Yes |
+| `GET` | `/cameras/:id/zones` | List detection zones defined for a camera | Yes |
+| `POST` | `/cameras/:id/zones` | Create a polygonal detection zone (`name`, `polygon_coords`, `threat_multiplier`) | Yes |
 | `PUT` | `/zones/:id` | Update zone geometry or threat multiplier | Yes |
 | `DELETE` | `/zones/:id` | Remove a zone (cascades to dependent rules, per data model FK) | Yes |
 
 *Tenant scoping (enforced): all §1.3 routes require `X-Site-ID` membership; zones resolve via parent camera's site (`403 site_forbidden` otherwise).*
+
+**Detection zones vs property areas** — deliberately different concepts, not a rename:
+
+- **Zone** (§1.3): a polygon *inside one camera's frame* with a threat multiplier. Feeds rules and analytics. Managed on the camera detail page.
+- **Area** (§1.3a): a named, property-level grouping of cameras (e.g. Front yard, Garage). Drives the Watch page layout. A camera may belong to *several* areas.
+
+### 1.3a Areas (property-level camera groupings)
+| Method | Endpoint | Description | Auth Required |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/areas` | List areas for the current site, each with its member cameras (shared membership: a camera may appear in several areas) | Yes |
+| `POST` | `/areas` | Create an area (`name`) | Yes (`cameras.manage`) |
+| `PUT` | `/areas/:id` | Rename an area | Yes (`cameras.manage`) |
+| `DELETE` | `/areas/:id` | Delete an area; memberships are dropped, cameras are never deleted (`ON DELETE CASCADE` on the join table only) | Yes (`cameras.manage`) |
+| `POST` | `/areas/:id/cameras` | Add a camera to an area (`cameraId`) — idempotent (upsert), 400 unknown area/camera, 403 cross-site | Yes (`cameras.manage`) |
+| `DELETE` | `/areas/:id/cameras/:cameraId` | Remove one camera from one area (the camera itself survives) | Yes (`cameras.manage`) |
 
 ### 1.4 Rules (FR-RES-02, FR-RES-04)
 | Method | Endpoint | Description | Auth Required |
@@ -121,6 +137,7 @@ Enforced by the global `TenantGuard` (see ADR-009; roles per `07-security.md` §
 | §1.1 auth/system (`/audit-log` scoped) | allow | allow (assigned sites) | allow (read health, own audit) | allow (read health, own audit) |
 | §1.2 cameras & streams | allow | allow (assigned sites) | allow (assigned cameras, read + stream) | allow (assigned cameras, read + stream, no export) |
 | §1.3 zones | allow | allow (assigned sites) | 403 | 403 |
+| §1.3a areas | allow | allow (assigned sites) | 403 | 403 (read) |
 | §1.4 rules | allow | allow (assigned sites) | 403 | 403 |
 | §1.5 events & analytics | allow | allow (assigned sites) | allow (assigned cameras) | allow (assigned cameras, read-only) |
 | §1.6 faces | allow | allow (assigned sites) | 403 (recognitions read-only where assigned) | 403 (names only) |

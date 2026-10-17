@@ -100,10 +100,18 @@ services:
     # Frigate's own web UI (5000) is intentionally NOT published; only accessed
     # internally by the backend. All operator-facing traffic goes through the
     # Sentinel dashboard, not Frigate's UI directly.
-    # Camera onboarding from the dashboard is best-effort toward Frigate:
-    # Frigate 0.18+ enables API auth by default and has no stable per-camera
-    # provisioning endpoint, so the API returns `provisioning: {ok, reason}`
-    # and Sentinel always auto-registers whatever Frigate itself sees.
+    # Camera onboarding from the dashboard provisions Frigate for real: the
+    # backend owns ONLY the sentinel-managed section of frigate.yml (mounted
+    # read-write; hand-maintained blocks are never touched), writes the new
+    # camera block with transport-tuned ffmpeg args, and restarts Frigate via
+    # POST /api/restart (no auth on the internal network; raw body, never a
+    # JSON content-type — FastAPI parses that to dict and the handler crashes).
+    # The API returns `provisioning: {ok, reason}` and every failure defers
+    # with a reason instead of failing onboarding. Two hard-won constraints:
+    # (1) frigate needs `restart: unless-stopped`, otherwise the restart POST
+    # stops the container permanently; (2) NEVER use Frigate's
+    # /api/config/save — it rewrites the file as single-line JSON (comments
+    # destroyed) with an MQTT password placeholder that breaks auth.
 
   backend:
     build:
@@ -293,6 +301,19 @@ docker compose -f docker-compose.yml -f docker-compose.performance.yml up -d
 ### Self-Healing & Health Monitoring
 - Containers specify standard Docker `healthcheck` declarations; `ai-service` and `backend` now correctly depend on Redis health, not just Postgres, since both are BullMQ consumers.
 - The Sentinel AI backend monitors sub-service uptime and surfaces diagnostic health indicators on the dashboard settings page and via `GET /system/health` (`06-api-spec.md` §1.1).
+- Frigate reopens dropped camera streams on its own, and the dashboard's live-view player retries automatically. A camera whose *provisioning* deferred (phone offline, wrong IP) never retries by itself — use the **Reconnect** button on `/cameras` (or `POST /cameras/:id/provision`), which re-runs the full gated path.
+
+### Live-view latency knobs
+
+Latency is dominated by the backend→Frigate snapshot hop, not the camera (ADR-006 §7). Three levers, in order of effect:
+
+| Lever | Where | Effect |
+|---|---|---|
+| `detect.fps` per camera (10 = current default in `config/frigate.yml`) | `config/frigate.yml` | Halving it doubles snapshot staleness. 10fps costs ~1 core per 2–3 cameras on CPU detectors; watch `docker stats sentinel_frigate`. |
+| Poll interval + duplicate suppression | `backend/src/cameras/cameras.controller.ts` (`pause(150)`) | Tuned to the source frame rate; faster polling than the source just re-reads the same JPEG. |
+| Camera-side resolution/quality (IP Webcam: `GET /settings/video_size?set=WxH`) | the camera's own HTTP API | Lower resolution reduces encode+transmit time (and is required for its RTSP encoder to stay clean above 640×480 on the a52 unit). |
+
+Cameras that change IP (phone DHCP leases) break every path at once — a static DHCP reservation is the single highest-value fix on this platform.
 
 ---
 

@@ -1,6 +1,6 @@
 # ADR-006: Selection of go2rtc and WebRTC for Live Video Streaming
 
-- **Status**: Accepted
+- **Status**: Accepted (amended 2026-10-17 — see §7)
 - **Date**: 2026-08-02
 - **Deciders**: Solo Developer / Project Maintainer (per `00-project-charter.md` §10)
 
@@ -56,3 +56,26 @@ Home surveillance dashboards require low-latency live camera view streams (`< 50
 ## 6. Traceability
 
 This decision implements `02-srs.md` NFR-PERF-02 and `01-prd.md` NFR-06, is exposed via `06-api-spec.md` §1.2, and directly produced the port-exposure trade-off documented in `08-deployment.md` §4. It depends on ADR-001's selection of Frigate, since go2rtc ships as part of that dependency rather than as an independent choice.
+
+---
+
+## 7. Amendment (2026-10-17): implemented as snapshot-proxied MJPEG
+
+The two-tier WebRTC→MJPEG model above did not survive contact with the real fleet. What ships today, and why:
+
+**go2rtc/WebRTC was dropped as the live-view path.** Three findings, each verified live against constrained sources (IP Webcam on Android):
+1. Port 8555 is WebRTC-only and its endpoint resets on connection; the embedded go2rtc ships **zero configured streams**.
+2. Every restream (WebRTC *or* go2rtc MJPEG) pulls a **second source connection per viewer**. IP Webcam and comparable apps cap concurrent consumers and silently starve the duplicate with EOF/zero frames — verified directly.
+3. Frigate 0.18 exposes no camera-level MJPEG endpoint (`/api/:cam/live`, `/mjpeg`, `/mjpeg/old` all 404); `latest.jpg` is the only frame source.
+
+So live view is **Frigate `latest.jpg` snapshots proxied by the backend and re-emitted as MJPEG multipart** (`GET /cameras/:id/mjpeg`, view-token authenticated). This preserves the original §5 benefit that matters most: the browser needs neither camera/broker credentials nor Docker hostnames, and every registered camera is watchable with zero per-camera extra config.
+
+**Latency (NFR-PERF-02 is about the user-visible path).** Measured rather than assumed: Frigate refreshed `latest.jpg` faster than the backend polled, so the delay was ours. Three fixes, all verified:
+- camera/site authorization resolved **once** per stream instead of two DB queries per frame;
+- poll interval 500ms → **150ms**;
+- unchanged frames suppressed rather than relayed (lower bandwidth, same latency);
+- cameras run `detect.fps: 10` so snapshots are fresher — 5 cameras at 10.1fps with 0 skipped, Frigate CPU ~82% of 8 cores.
+
+Delivered rate through the public endpoint went **1.75 → 6.4 fps**; the residual floor is camera-side encode + LAN transit.
+
+**What this amendment does not change:** §4's port-exposure trade-off still stands for operators who publish 8554/8555, and go2rtc remains bundled (ADR-001) — it is simply not in the live-view path anymore. Should a future source tolerate extra connections, WebRTC can be reintroduced as an *additional* tier behind a per-camera capability check rather than a default, since the failure mode it fixes (poll jitter) is now small.

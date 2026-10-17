@@ -157,6 +157,29 @@ CREATE TABLE zones (
 );
 ```
 
+### 3.2a `areas` & `camera_areas` (property-level camera groupings)
+```sql
+-- Migration 013 created areas + cameras.area_id; migration 014 replaced the
+-- single-assignment column with this join table (shared membership: one
+-- camera can belong to several areas) after existing assignments were copied.
+CREATE TABLE areas (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    site_id UUID,                      -- NULL = shared across sites (see §6 plan)
+    name VARCHAR(100) NOT NULL,
+    sort_order INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE camera_areas (
+    area_id UUID NOT NULL REFERENCES areas(id) ON DELETE CASCADE,
+    camera_id UUID NOT NULL REFERENCES cameras(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (area_id, camera_id)   -- membership is a set, never duplicated
+);
+```
+
+Deleting an area drops only memberships (`ON DELETE CASCADE` on the join table) — cameras are never deleted by area operations. Deleting a camera drops its memberships. No RLS here (like `zones`/`sites`/`memberships`): the services enforce site scope on every read and write, and cross-site membership is a 403.
+
 ### 3.3 `rules` (Rule Engine configuration — FR-RES-01..04)
 ```sql
 CREATE TABLE rules (
@@ -391,6 +414,8 @@ CREATE TABLE permissions (
 |---|---|
 | `cameras` | gets `site_id` directly (one site per camera) |
 | `zones` | via parent camera (no own column; inherits camera's site) |
+| `areas` | gets `site_id` directly (a grouping belongs to one site) |
+| `camera_areas` | via the area (membership inherits the area's site; both sides must match, else 403) |
 | `events` | via parent camera (partitioning unchanged; site resolved through `camera_id`) |
 | `rules` | gets `site_id` directly (site-scoped rule sets) |
 | `face_profiles` | global-per-site: profiles stay site-scoped (one enrollment per site) with rationale that identity tiers (`family`/`friend`/`service`/`unknown`) are household-specific and sharing them across sites would leak household membership |
