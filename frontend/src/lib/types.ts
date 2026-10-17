@@ -8,6 +8,8 @@ export interface Camera {
   inFrigate?: boolean;
   rtspUrl?: string;
   onvifHost?: string | null;
+  areaIds: string[];
+  provisioning?: { ok: boolean; reason: string };
 }
 
 export interface Zone {

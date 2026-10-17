@@ -1,11 +1,18 @@
 'use client';
 import { useState } from 'react';
+import { Trash2 } from 'lucide-react';
 import { useCamera, usePtzCamera } from '../../../lib/queries/cameras';
-import { WebRTCPlayer } from '../../../components/WebRTCPlayer';
+import { useCameraZones, useCreateZone, useDeleteZone } from '../../../lib/queries/zones';
+import type { Point } from '../../../components/ZoneEditor';
+import { ZoneEditor } from '../../../components/ZoneEditor';
+import { CameraFrame } from '../../../components/CameraFrame';
+import { useAreas } from '../../../lib/queries/areas';
 import { useLocale } from '../../../components/LocaleProvider';
+import { Badge } from '../../../components/ui/badge';
 import { Button } from '../../../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card';
 import { Input } from '../../../components/ui/input';
+import { Label } from '../../../components/ui/label';
 
 // FR-API-04: playback proxies Frigate recordings for a camera + time range.
 export default function CameraDetail({ params }: { params: { id: string } }) {
@@ -13,7 +20,17 @@ export default function CameraDetail({ params }: { params: { id: string } }) {
   const [preset, setPreset] = useState('');
   const [msg, setMsg] = useState('');
   const { data: camera, isLoading, error } = useCamera(params.id);
+  const { data: areas = [] } = useAreas();
+  const areaNames = (camera?.areaIds ?? [])
+    .map((id) => areas.find((a) => a.id === id)?.name)
+    .filter((n): n is string => !!n);
   const ptz = usePtzCamera(params.id);
+  const { data: zones = [] } = useCameraZones(params.id);
+  const createZone = useCreateZone(params.id);
+  const deleteZone = useDeleteZone(params.id);
+  const [zoneName, setZoneName] = useState('');
+  const [zoneMult, setZoneMult] = useState('1.0');
+  const [polygon, setPolygon] = useState<Point[]>([]);
 
   async function sendPtz(action: string, extra?: Record<string, unknown>) {
     try {
@@ -39,7 +56,7 @@ export default function CameraDetail({ params }: { params: { id: string } }) {
       <>
       <Card>
         <CardContent className="pt-6">
-          <WebRTCPlayer cameraId={params.id} />
+          <CameraFrame cameraId={params.id} name={camera?.name ?? ''} areaNames={areaNames} />
         </CardContent>
       </Card>
       {camera?.onvifHost && (
@@ -67,6 +84,52 @@ export default function CameraDetail({ params }: { params: { id: string } }) {
         </Card>
       )}
       {msg && <p className="text-sm text-muted-foreground">{msg}</p>}
+      <Card>
+        <CardHeader>
+          <CardTitle>{tr('zones.detailTitle')}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <p className="text-sm text-muted-foreground">{tr('zones.detailHelp')}</p>
+          {zones.length > 0 && (
+            <ul className="divide-y divide-border">
+              {zones.map((z) => (
+                <li key={z.id} className="flex items-center justify-between py-2">
+                  <span className="flex items-center gap-2">
+                    <span className="font-medium">{z.name}</span>
+                    <Badge variant="secondary">×{z.threatMultiplier}</Badge>
+                  </span>
+                  <Button variant="ghost" size="sm" onClick={() => deleteZone.mutateAsync(z.id)}>
+                    <Trash2 />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (polygon.length < 3 || !zoneName.trim()) return;
+              await createZone.mutateAsync({ name: zoneName.trim(), polygonCoords: polygon, threatMultiplier: Number(zoneMult) || 1.0 });
+              setZoneName('');
+              setPolygon([]);
+            }}
+            className="space-y-3"
+          >
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="dz-name">{tr('zones.namePh')}</Label>
+                <Input id="dz-name" value={zoneName} onChange={(e) => setZoneName(e.target.value)} required />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="dz-mult">{tr('zones.multPh')}</Label>
+                <Input id="dz-mult" value={zoneMult} onChange={(e) => setZoneMult(e.target.value)} />
+              </div>
+            </div>
+            <ZoneEditor value={polygon} onChange={setPolygon} />
+            <Button type="submit" disabled={polygon.length < 3 || !zoneName.trim()}>{tr('zones.create')}</Button>
+          </form>
+        </CardContent>
+      </Card>
       <p className="text-sm text-muted-foreground">{tr('cameras.recordingsNote')}</p>
       </>
       )}

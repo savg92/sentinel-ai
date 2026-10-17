@@ -109,12 +109,16 @@ function tryRefresh(): Promise<boolean> {
 export async function api(path: string, init: RequestInit = {}, opts: { siteId?: string } = {}) {
   const hadToken = !!accessToken || !!currentToken();
   const send = async (site?: string): Promise<Response> => {
+    // Module-level accessToken is empty until setAccessToken runs, so a full
+    // page reload fired one guaranteed-tokenless request (401 + console
+    // noise) even with a valid token in storage. Hydrate it here instead.
+    const token = getAccessToken();
     try {
       return await fetch(`${API}${path}`, {
         ...init,
         headers: {
           'Content-Type': 'application/json',
-          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
           ...(site ? { 'X-Site-ID': site } : {}),
           ...(init.headers ?? {}),
         },

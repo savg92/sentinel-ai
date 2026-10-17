@@ -11,7 +11,7 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000/api/v
 // Authorization headers (and cross-origin cookies are SameSite-blocked), so
 // the stream authenticates with a short-lived view token minted over the
 // authenticated API and appended as ?t= (HMAC, 10min, camera+site bound).
-export function WebRTCPlayer({ cameraId }: { cameraId: string }) {
+export function WebRTCPlayer({ cameraId, onAliveChange }: { cameraId: string; onAliveChange?: (alive: boolean) => void }) {
   const [dead, setDead] = useState(false);
   const [reminted, setReminted] = useState(false);
   const { tr } = useLocale();
@@ -50,6 +50,12 @@ export function WebRTCPlayer({ cameraId }: { cameraId: string }) {
       setDead(true);
     }
   }
+
+  // Report liveness upward: overlays (name/area/clock) must not claim a live
+  // picture while the stream is dead or still waiting for its first frame.
+  useEffect(() => {
+    onAliveChange?.(!!src && !dead);
+  }, [src, dead, onAliveChange]);
 
   return (
     <div className="space-y-2">

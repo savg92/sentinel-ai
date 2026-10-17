@@ -2,15 +2,20 @@
 import { useState } from 'react';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { apiJson } from '../../lib/api-client';
-import { useCameras, useCreateCamera, useDeleteCamera, useDiscoverCamera, useUpdateCamera } from '../../lib/queries/cameras';
+import { useCameras, useCreateCamera, useDeleteCamera, useDiscoverCamera, useReprovisionCamera, useUpdateCamera } from '../../lib/queries/cameras';
 import type { Camera } from '../../lib/types';
 import { useLocale } from '../../components/LocaleProvider';
+import { useToast } from '../../components/Toast';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
 
 // FR-API-03: add a camera via RTSP/ONVIF details, provisioned into Frigate without manual config edits.
+// IP Webcam serves its RTSP variants as *.sdp paths (h264_ulaw.sdp, ...) —
+// flag them so the user picks the codec knowing the resolution tradeoff.
+const isIpWebcamRtsp = (u: string) => /^rtsp:\/\/[^/\s]+\/[^\s?]*\.sdp([?#]\S*)?$/i.test(u.trim());
+
 export default function CamerasPage() {
   const { data: cameras = [], isLoading } = useCameras();
   const createCamera = useCreateCamera();
@@ -34,18 +39,25 @@ export default function CamerasPage() {
   const [discPass, setDiscPass] = useState('');
   const [discMsg, setDiscMsg] = useState('');
   const { tr } = useLocale();
+  const toast = useToast();
   const updateCamera = useUpdateCamera(editing ?? '');
+  const reprovisionCamera = useReprovisionCamera();
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
+    const submitted = name;
+    setName('');
+    setRtspUrl('');
+    setShowAdd(false);
+    toast.push('info', `${submitted} — provisioning (Frigate restarts, ~1 min)…`);
     try {
-      await createCamera.mutateAsync({ name, rtspUrl });
-      setName('');
-      setRtspUrl('');
-      setMsg('');
-      setShowAdd(false);
+      // The row renders optimistically; this await only resolves the final
+      // provisioning verdict, which is what the toast reports.
+      const cam = await createCamera.mutateAsync({ name: submitted, rtspUrl });
+      const p = (cam as Camera).provisioning;
+      toast.push(p && p.ok ? 'success' : 'error', p && p.ok ? `${submitted} — live in Frigate` : `${submitted} — ${p ? p.reason : 'added, picture pending'}`);
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : 'failed');
+      toast.push('error', err instanceof Error ? err.message : 'failed');
     }
   }
 
@@ -75,7 +87,7 @@ export default function CamerasPage() {
   }
 
   async function saveEdit(id: string) {
-    const body: Record<string, string> = {};
+    const body: Record<string, string | null> = {};
     if (editName) body.name = editName;
     if (editUrl && editUrl !== editOriginalUrl) body.rtspUrl = editUrl;
     if (editOnvif !== editOriginalOnvif) body.onvifHost = editOnvif;
@@ -110,12 +122,14 @@ export default function CamerasPage() {
   }
 
   async function remove(id: string) {
+    const victim = cameras.find((c) => c.id === id);
+    setConfirming(null);
+    toast.push('info', `Deleting ${victim?.name ?? 'camera'} — Frigate restarts, ~1 min…`);
     try {
       await deleteCamera.mutateAsync(id);
-      setConfirming(null);
-      setMsg('');
+      toast.push('success', `${victim?.name ?? 'Camera'} deleted`);
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : 'failed');
+      toast.push('error', err instanceof Error ? err.message : 'failed');
     }
   }
 
@@ -146,6 +160,25 @@ export default function CamerasPage() {
                         <span className="rounded-md bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">{tr('cameras.live')}</span>
                       ) : (
                         <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">{tr('cameras.notConfigured')}</span>
+                      )}
+                      {!c.inFrigate && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={async () => {
+                            const nm = c.name;
+                            toast.push('info', `Reconnecting ${nm} — Frigate restarts, ~1 min…`);
+                            try {
+                              const cam = await reprovisionCamera.mutateAsync(c.id);
+                              const p = (cam as Camera).provisioning;
+                              toast.push(p && p.ok ? 'success' : 'error', p && p.ok ? `${nm} — live again` : `${nm} — ${p ? p.reason : 'pending'}`);
+                            } catch (err) {
+                              toast.push('error', err instanceof Error ? err.message : 'failed');
+                            }
+                          }}
+                        >
+                          {tr('cameras.reconnect')}
+                        </Button>
                       )}
                       <span className="text-sm text-muted-foreground">({c.sourceType})</span>
                       <Button variant="ghost" size="sm" onClick={() => (editing === c.id ? setEditing(null) : beginEdit(c))}>
@@ -183,6 +216,9 @@ export default function CamerasPage() {
                           value={editUrl}
                           onChange={(e) => setEditUrl(e.target.value)}
                         />
+                        {isIpWebcamRtsp(editUrl) && (
+                          <p className="max-w-md text-sm text-destructive">{tr('cameras.ipcamRtspWarn')}</p>
+                        )}
                       </div>
                       <div className="space-y-2">
                         <Label htmlFor={`edit-onvif-${c.id}`}>{tr('cameras.onvifOptional')}</Label>
@@ -224,6 +260,9 @@ export default function CamerasPage() {
                 <Input id="cam-rtsp" placeholder={tr('cameras.rtspPh')} value={rtspUrl} onChange={(e) => setRtspUrl(e.target.value)} required />
                 {rtspUrl.includes('/onvif/') && (
                   <p className="text-sm text-destructive">{tr('cameras.onvifWarn')}</p>
+                )}
+                {isIpWebcamRtsp(rtspUrl) && (
+                  <p className="text-sm text-destructive">{tr('cameras.ipcamRtspWarn')}</p>
                 )}
               </div>
               <div className="md:col-span-2">

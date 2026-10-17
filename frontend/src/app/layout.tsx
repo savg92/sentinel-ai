@@ -2,6 +2,7 @@ import './globals.css';
 import { AppShell } from '../components/AppShell';
 import { LocaleProvider } from '../components/LocaleProvider';
 import { QueryProvider } from '../components/QueryProvider';
+import { ToastProvider } from '../components/Toast';
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -9,7 +10,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <QueryProvider>
           <LocaleProvider>
-            <AppShell>{children}</AppShell>
+            <ToastProvider>
+              <AppShell>{children}</AppShell>
+            </ToastProvider>
           </LocaleProvider>
         </QueryProvider>
       </body>
