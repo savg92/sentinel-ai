@@ -1,5 +1,33 @@
 import { createServer, type Server, type Socket } from 'net';
-import { CamerasService, digestAuthHeader, normalizeStreamUrl, preflightStream } from './cameras.service';
+import { CamerasService, digestAuthHeader, jpegSize, normalizeStreamUrl, preflightStream } from './cameras.service';
+
+describe('jpegSize', () => {
+  // Minimal JPEG: SOI + APP0 segment + SOF0 carrying 640x480.
+  function makeJpeg(width: number, height: number): Buffer {
+    // SOF0 segment: FF C0 | length(2) | precision(1) | height(2) | width(2)
+    const soi = Buffer.from([0xff, 0xd8]);
+    const app0 = Buffer.alloc(18); // FF E0 + len(2) + payload
+    app0.writeUInt16BE(0xffe0, 0);
+    app0.writeUInt16BE(16, 2);
+    const sof = Buffer.alloc(9);
+    sof.writeUInt16BE(0xffc0, 0); // SOF0
+    sof.writeUInt16BE(7, 2); // length (covers precision+height+width)
+    sof.writeUInt8(8, 4); // sample precision
+    sof.writeUInt16BE(height, 5);
+    sof.writeUInt16BE(width, 7);
+    return Buffer.concat([soi, app0, sof, Buffer.from([0xff, 0xd9])]);
+  }
+
+  it('reads dimensions from the SOF header', () => {
+    expect(jpegSize(makeJpeg(640, 480))).toEqual({ width: 640, height: 480 });
+    expect(jpegSize(makeJpeg(1920, 1080))).toEqual({ width: 1920, height: 1080 });
+  });
+
+  it('returns null for non-JPEG input', () => {
+    expect(jpegSize(Buffer.from('not a jpeg at all'))).toBeNull();
+    expect(jpegSize(Buffer.alloc(0))).toBeNull();
+  });
+});
 
 describe('digestAuthHeader', () => {
   it('matches the RFC 2617 reference vector', () => {

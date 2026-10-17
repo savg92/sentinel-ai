@@ -192,6 +192,64 @@ export async function preflightStream(streamUrl: string, timeoutMs = 8000): Prom
   return { ok: false, reason: `unsupported scheme ${parsed.protocol}` };
 }
 
+/** Dimensions from a JPEG SOFn header (baseline/progressive/others): the
+ * frame height and width live right after the marker. Used to size Frigate's
+ * detect buffers to what the camera actually sends — upscaling a 640x480
+ * source to 1280x720 costs ~3x the frame memory and adds no detail. */
+export function jpegSize(buf: Buffer): { width: number; height: number } | null {
+  let i = 2; // SOI
+  while (i + 9 < buf.length) {
+    if (buf[i] !== 0xff) {
+      i++;
+      continue;
+    }
+    const marker = buf[i + 1];
+    // SOF0..SOF15 except DHT(c4), JPG(c8) and DAC(cc) carry the frame size.
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+      return { height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) };
+    }
+    const len = buf.readUInt16BE(i + 2);
+    if (len < 2) return null;
+    i += 2 + len;
+  }
+  return null;
+}
+
+/** Best-effort source resolution for http(s) MJPEG cameras: read the first
+ * chunk of the stream and parse its JPEG header. Failures return null and the
+ * caller falls back to the 1280x720 default — never blocks provisioning. */
+export async function probeHttpResolution(streamUrl: string, timeoutMs = 6000): Promise<{ width: number; height: number } | null> {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    const res = await fetch(streamUrl, { headers: { Range: 'bytes=0-131071' }, signal: ctl.signal });
+    if (!res.ok || !res.body) return null;
+    const reader = res.body.getReader();
+    const chunks: Buffer[] = [];
+    let total = 0;
+    while (total < 131072) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(Buffer.from(value));
+      total += value.length;
+      const joined = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks);
+      const size = jpegSize(joined);
+      if (size) {
+        try {
+          await reader.cancel();
+        } catch {
+          /* stream already ended */
+        }
+        return size;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(t);
+  }
+}
 /** Display name → Frigate key: lowercase, every non [a-z0-9] run becomes one
  * underscore (spaces, hyphens, accents), trimmed. Keys must match
  * FRIGATE_KEY_RE or provisioning refuses them — sanitize here so a name like
@@ -860,7 +918,21 @@ export class CamerasService {
     }
     let next: string;
     try {
-      next = upsertManagedCamera(original, cam.frigateId, renderFrigateCamera(cam.frigateId, rtspUrl, cam.width, cam.height));
+      // Detect buffers sized to the REAL stream, never upscaled: a 640x480
+      // source fed to a 1280x720 detect buffer costs ~3x the frame memory and
+      // adds no detail. Explicit camera width/height (operator override) wins;
+      // otherwise probe the stream, and fall back to 1280x720 if unknowable.
+      let w = cam.width ?? null;
+      let h = cam.height ?? null;
+      if (!w || !h) {
+        const probed = /^https?:/i.test(rtspUrl) ? await probeHttpResolution(rtspUrl) : null;
+        if (probed) {
+          w = probed.width;
+          h = probed.height;
+          this.log.log(`camera ${cam.frigateId}: source is ${probed.width}x${probed.height}, detect buffers sized to match`);
+        }
+      }
+      next = upsertManagedCamera(original, cam.frigateId, renderFrigateCamera(cam.frigateId, rtspUrl, w, h));
       parseYaml(next);
     } catch (err) {
       return { ok: false, reason: `refusing to write invalid frigate config: ${(err as Error).message}` };

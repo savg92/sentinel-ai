@@ -2,6 +2,15 @@ services:
   traefik:
     image: traefik:v3.0
     container_name: sentinel_traefik
+    restart: unless-stopped
+    # Log rotation anchor, defined on the first service and reused by every
+    # service below: without max-size the json-file driver grows until the
+    # disk fills (21GB of build cache was found on this host).
+    logging: &log_defaults
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     command:
       - "--providers.docker=true"
       - "--providers.docker.exposedbydefault=false"
@@ -26,6 +35,23 @@ services:
   postgres:
     image: pgvector/pgvector:pg18
     container_name: sentinel_postgres
+    restart: unless-stopped
+    logging: *log_defaults
+    # Memory posture for an 8GB host (07-security.md §6 hosts everything on
+    # one box): each backend process carries its own work_mem buffers, so cap
+    # concurrency and per-operation memory instead of shipping defaults sized
+    # for a dedicated database host. shared_buffers stays 128MB — it is the
+    # shared cache and shrinking it would cost query speed, not memory safety.
+    command:
+      - "postgres"
+      - "-c"
+      - "max_connections=50"
+      - "-c"
+      - "shared_buffers=128MB"
+      - "-c"
+      - "work_mem=2MB"
+      - "-c"
+      - "maintenance_work_mem=32MB"
     environment:
       POSTGRES_DB: sentinel_ai
       POSTGRES_USER: sentinel
@@ -43,7 +69,13 @@ services:
   redis:
     image: redis:7-alpine
     container_name: sentinel_redis
-    command: sh -c 'exec redis-server --appendonly yes --requirepass "$$(cat /run/secrets/redis_password)"'
+    restart: unless-stopped
+    logging: *log_defaults
+    command: sh -c 'exec redis-server --appendonly yes --requirepass "$$(cat /run/secrets/redis_password)" --maxmemory 256mb --maxmemory-policy volatile-lru'
+    # maxmemory is a guardrail, not a trim: Redis currently sits at ~7MB.
+    # volatile-lru evicts only keys that carry a TTL (the throttler's
+    # counters); BullMQ queue keys have none and therefore can't be evicted —
+    # which is why this is not allkeys-lru.
     volumes:
       - redis_data:/data
     secrets:
@@ -57,6 +89,16 @@ services:
   mosquitto:
     image: eclipse-mosquitto:2.0
     container_name: sentinel_mosquitto
+    restart: unless-stopped
+    logging: *log_defaults
+    healthcheck:
+      # Broker auth (ACL + user/pass) is required for $SYS topics, and this
+      # container has no credentials mounted — so probe the listener instead.
+      test: ["CMD-SHELL", "nc -z -w 2 127.0.0.1 1883"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     volumes:
       - ./config/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf
       - ./config/mosquitto/acl.conf:/mosquitto/config/acl.conf:ro
@@ -99,6 +141,17 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: sentinel_backend
+    restart: unless-stopped
+    logging: *log_defaults
+    healthcheck:
+      # bun is the only HTTP client in this image (no curl/wget). Liveness, not
+      # authorization: /system/health is token-guarded (401), so ANY HTTP
+      # answer below 500 means the API is up and answering.
+      test: ["CMD", "bun", "-e", "const r = await fetch('http://localhost:3000/api/v1/system/health'); process.exit(r.status > 0 && r.status < 500 ? 0 : 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s # migrations run at boot
     environment:
       DATABASE_URL_FILE: /run/secrets/database_url
       DATABASE_URL_APP_FILE: /run/secrets/database_url_app
@@ -150,6 +203,14 @@ services:
       context: ./ai-service
       dockerfile: Dockerfile
     container_name: sentinel_ai_service
+    restart: unless-stopped
+    logging: *log_defaults
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python3", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health', timeout=4).status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     environment:
       MODEL_PATH: /models
       HARDWARE_PROFILE: auto
@@ -174,11 +235,63 @@ services:
         NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:-wss://sentinel.local/socket.io}
         NEXT_PUBLIC_SITE_ID: ${NEXT_PUBLIC_SITE_ID:-}
     container_name: sentinel_frontend
+    restart: unless-stopped
+    logging: *log_defaults
+    healthcheck:
+      test: ["CMD", "bun", "-e", "const r = await fetch('http://localhost:3000/login'); process.exit(r.ok ? 0 : 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.frontend.rule=Host(`sentinel.local`)"
       - "traefik.http.routers.frontend.entrypoints=websecure"
       - "traefik.http.routers.frontend.tls=true"
+
+  # Loopback-only forwarders for the services compose deliberately leaves
+  # unpublished (07-security.md: no host ports for the database, broker, or
+  # app containers — only Traefik is exposed). They live in compose so they
+  # share the network, restart policy, log rotation and compose labels
+  # instead of being orphaned `docker run` containers.
+  fwd-web:
+    image: alpine/socat:1.8.0.3
+    container_name: sentinel_fwd_web
+    restart: unless-stopped
+    logging: *log_defaults
+    command: TCP-LISTEN:3000,fork,reuseaddr TCP:frontend:3000
+    ports:
+      - "127.0.0.1:13001:3000"
+
+  fwd-api:
+    image: alpine/socat:1.8.0.3
+    container_name: sentinel_fwd_api
+    restart: unless-stopped
+    logging: *log_defaults
+    command: TCP-LISTEN:3000,fork,reuseaddr TCP:backend:3000
+    ports:
+      - "127.0.0.1:13000:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  fwd-mqtt:
+    image: alpine/socat:1.8.0.3
+    container_name: sentinel_fwd_mqtt
+    restart: unless-stopped
+    logging: *log_defaults
+    command: TCP-LISTEN:1883,fork,reuseaddr TCP:mosquitto:1883
+    ports:
+      - "127.0.0.1:11883:1883"
+
+  fwd-pg:
+    image: alpine/socat:1.8.0.3
+    container_name: sentinel_fwd_pg
+    restart: unless-stopped
+    logging: *log_defaults
+    command: TCP-LISTEN:5432,fork,reuseaddr TCP:postgres:5432
+    ports:
+      - "127.0.0.1:54333:5432"
 
 volumes:
   postgres_data:

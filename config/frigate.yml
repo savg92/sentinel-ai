@@ -41,8 +41,8 @@ cameras:
             - detect
             - record
     detect:
-      width: 1280
-      height: 720
+      width: 640
+      height: 480
       fps: 10
 
   a52:
@@ -55,8 +55,8 @@ cameras:
             - detect
             - record
     detect:
-      width: 1280
-      height: 720
+      width: 640
+      height: 480
       fps: 10
 
   j7:
@@ -107,8 +107,8 @@ cameras:
         - path: http://admin:test1234@192.168.1.42:8080/video
           roles: [detect, record]
     detect:
-      width: 1280
-      height: 720
+      width: 640
+      height: 480
       fps: 10
   # Second phone view ("phone a52", same device, clean slug phone_a52):
   # MJPEG for the same reasons — see the WHY MJPEG note above.
@@ -119,7 +119,7 @@ cameras:
         - path: http://admin:test1234@192.168.1.42:8080/video
           roles: [detect, record]
     detect:
-      width: 1280
-      height: 720
+      width: 640
+      height: 480
       fps: 10
 version: 0.18-0
