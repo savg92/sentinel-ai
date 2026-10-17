@@ -4,6 +4,13 @@
 # Sentinel `frigate_id` (site-scoped on collision, e.g. `<site8>_<slug>`)
 # so MQTT events attach to the right Sentinel row instead of spawning
 # placeholder cameras.
+#
+# WARNING: do NOT point Frigate's /api/config/save at this file — it rewrites
+# it as a single-line JSON dump: all comments below are destroyed, defaults
+# are expanded inline, and the MQTT password placeholder it writes
+# (__FRIGATE_SAVED_CREDENTIAL__) breaks MQTT auth on the next restart.
+# UI provisioning (cameras.service provisionFrigate) therefore never calls
+# config/save; see 08-deployment.md §2 for the supported mechanism.
 mqtt:
   enabled: true
   host: mosquitto
@@ -18,13 +25,79 @@ detect:
   enabled: true
 
 cameras:
+  # --- sentinel-managed-begin ---
+  # UI-provisioned cameras live between these markers; the backend rewrites
+  # ONLY this section (add/edit/delete from the dashboard) and restarts
+  # Frigate via its API. Hand-maintained blocks below are never touched.
+
+  a52_2:
+    ffmpeg:
+      input_args: -rtsp_transport tcp -avoid_negative_ts make_zero -fflags
+        +genpts+igndts+discardcorrupt -timeout 60000000 -use_wallclock_as_timestamps
+        1
+      inputs:
+        - path: rtsp://admin:test1234@192.168.1.42:8080/h264_ulaw.sdp
+          roles:
+            - detect
+            - record
+    detect:
+      width: 1280
+      height: 720
+      fps: 10
+
+  a52:
+    ffmpeg:
+      input_args: -avoid_negative_ts make_zero -fflags +genpts+discardcorrupt -timeout
+        5000000 -use_wallclock_as_timestamps 1
+      inputs:
+        - path: http://admin:test1234@192.168.1.42:8080/video
+          roles:
+            - detect
+            - record
+    detect:
+      width: 1280
+      height: 720
+      fps: 10
+
+  j7:
+    ffmpeg:
+      input_args: -avoid_negative_ts make_zero -fflags +genpts+discardcorrupt -timeout
+        5000000 -use_wallclock_as_timestamps 1
+      inputs:
+        - path: http://admin:test12345@192.168.1.67:8080/video
+          roles:
+            - detect
+            - record
+    detect:
+      width: 1280
+      height: 720
+      fps: 10
+  # --- sentinel-managed-end ---
   # "phone" display name, levam cr 27 site (Sentinel frigate_id 38d99320_phone).
-  # Per the app's help, RTSP is served on the same port as HTTP (8080).
-  # NOTE: RTSP/H264 was tried first and showed progressive green/pink
-  # macroblock corruption (UDP packet loss on Wi-Fi + long GOP + no TCP
-  # support in the app). MJPEG over HTTP carries independent JPEG frames, so
-  # temporal artifacts are impossible — a dropped packet costs one frame, not
-  # seconds of corruption. Costs more LAN bandwidth; worth it here.
+  # IP Webcam on Android, HTTP/RTSP both on port 8080.
+  #
+  # WHY MJPEG (/video) AND NOT RTSP/H264 — verified against the live device
+  # 2026-10 (ffprobe/ffmpeg + sustained Frigate runs): the app's H.264
+  # encoder is the problem, not the audio codec or the transport.
+  #   - Sustained corruption by app video size (set via HTTP:
+  #     GET /settings/video_size?set=WxH): 1920x1080 always corrupt;
+  #     1280x720 and 960x720 turn corrupt after ~1-2 min; only 640x480
+  #     stayed clean (3+ min, 6+ keyframes). TCP does NOT help — the data is
+  #     broken encoder-side before it hits the network.
+  #   - ~30s keyframe interval: first decodable frame ~31s after connect,
+  #     past default ffmpeg/go2rtc input timeouts.
+  #   - Bogus timestamps: 90k fps / 90k tbn, non-monotonic DTS on video AND
+  #     audio; buffered consumers decode 0 frames without wallclock ts.
+  #   - App caps at ~2 concurrent video connections; a 3rd silently hangs.
+  # MJPEG (/video) carries independent JPEG frames and is clean at any
+  # resolution — chosen for maximum detect quality. If a low-bandwidth RTSP
+  # feed is ever preferred despite 640x480-only, the working args are:
+  #   -rtsp_transport tcp -avoid_negative_ts make_zero
+  #   -fflags +genpts+igndts+discardcorrupt -timeout 60000000
+  #   -use_wallclock_as_timestamps 1
+  # with path rtsp://admin:test1234@192.168.1.43:8080/h264_ulaw.sdp and
+  # /settings/video_size?set=640x480. The camera-add UI warns about this
+  # tradeoff when an IP Webcam .sdp URL is entered.
   38d99320_phone:
     ffmpeg:
       # Frigate defaults inject -rtsp_transport (invalid for HTTP inputs),
@@ -33,8 +106,12 @@ cameras:
       inputs:
         - path: http://admin:test1234@192.168.1.42:8080/video
           roles: [detect, record]
+    detect:
+      width: 1280
+      height: 720
+      fps: 10
   # Second phone view ("phone a52", same device, clean slug phone_a52):
-  # MJPEG for the same reasons.
+  # MJPEG for the same reasons — see the WHY MJPEG note above.
   phone_a52:
     ffmpeg:
       input_args: -avoid_negative_ts make_zero -fflags +genpts+discardcorrupt -timeout 5000000 -use_wallclock_as_timestamps 1
@@ -44,4 +121,5 @@ cameras:
     detect:
       width: 1280
       height: 720
+      fps: 10
 version: 0.18-0

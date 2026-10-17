@@ -69,6 +69,10 @@ services:
     image: ghcr.io/blakeblackshear/frigate:stable
     container_name: sentinel_frigate
     shm_size: "1024mb"
+    # Required for UI provisioning: Frigate applies new cameras via a restart
+    # (POST /api/restart stops the container), so without a restart policy the
+    # first dashboard camera add would shut Frigate down permanently.
+    restart: unless-stopped
     environment:
       FRIGATE_MQTT_PASSWORD: ${FRIGATE_MQTT_PASSWORD:?set from secrets/frigate_mqtt_password.txt}
     # /dev/bus/usb (Coral TPU) is only mounted on the Performance profile.
@@ -107,6 +111,7 @@ services:
       CHANNEL_CONFIG_KEY_FILE: /run/secrets/channel_config_key
       AI_SERVICE_TOKEN_FILE: /run/secrets/ai_service_token
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false} # true when the API is served over TLS (Traefik)
+      FRIGATE_CONFIG_PATH: /config/frigate.yml # UI provisioning target (see volumes); unset to disable file provisioning
       MFA_ENFORCE: ${MFA_ENFORCE:-true} # false allows password-only login (not recommended)
       HARDWARE_PROFILE: auto # auto | development | budget | recommended | performance — see FR-HOS-03
       CORS_ORIGINS: ${CORS_ORIGINS:-https://sentinel.local} # comma-separated dashboard origins allowed to call the API
@@ -123,6 +128,10 @@ services:
       - ai_service_token
     volumes:
       - snapshot_data:/data/snapshots
+      # UI camera provisioning: the backend rewrites ONLY the marked managed
+      # section of frigate.yml (never hand-maintained blocks) and restarts
+      # Frigate via its API. Absent mount = provisioning defers with a reason.
+      - ./config/frigate.yml:/config/frigate.yml
     depends_on:
       postgres:
         condition: service_healthy
