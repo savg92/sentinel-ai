@@ -111,6 +111,29 @@ model Zone {
   @@map("zones")
 }
 
+// Property area: user-facing grouping of cameras inside a site. Distinct
+// from Zone (per-camera detection polygon). Membership is many-to-many via
+// CameraArea: one camera can appear in several areas. Deleting an area drops
+// only memberships, never cameras.
+model Area {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  siteId    String?  @map("site_id") @db.Uuid
+  name      String   @db.VarChar(100)
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("areas")
+}
+
+model CameraArea {
+  areaId    String   @map("area_id") @db.Uuid
+  cameraId  String   @map("camera_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@id([areaId, cameraId])
+  @@map("camera_areas")
+}
+
 model Rule {
   id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name           String    @db.VarChar(100)

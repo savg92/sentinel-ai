@@ -25,6 +25,7 @@ function mock(taken: string[]) {
         return rowFor(data.frigateId);
       },
     },
+    cameraArea: { findMany: async () => [] },
   };
   return { prisma: prisma as never, creates };
 }
@@ -35,6 +36,14 @@ describe('camera site-scoped keys', () => {
     const cam = await new CamerasService(prisma).create({ ...base });
     expect(cam.frigateId).toBe('phone');
     expect(creates).toEqual(['phone']);
+  });
+
+  it('slugifies hyphens and accents to valid frigate keys', async () => {
+    const { frigateSlug } = await import('./cameras.service');
+    expect(frigateSlug('test-mjpeg')).toBe('test_mjpeg');
+    expect(frigateSlug('a52 2')).toBe('a52_2');
+    expect(frigateSlug('  Frente  ')).toBe('frente');
+    expect(frigateSlug('!!!')).toBe('cam');
   });
 
   it('falls back to a site-scoped key when the slug is taken elsewhere', async () => {
@@ -56,7 +65,10 @@ describe('camera site-scoped keys', () => {
       retentionDays: 90, siteId: null, onvifHost: null, onvifPort: null, onvifUser: null,
       onvifPass: null, width: null, height: null, fps: null, bitrateKbps: null,
     };
-    const prisma = { camera: { findMany: async () => [row, { ...row, id: 'cam-2', frigateId: 'ghost' }] } };
+    const prisma = {
+      camera: { findMany: async () => [row, { ...row, id: 'cam-2', frigateId: 'ghost' }] },
+      cameraArea: { findMany: async () => [] },
+    };
     (globalThis as unknown as { fetch: unknown }).fetch = async () => ({
       ok: true,
       json: async () => ({ cameras: { phone: {} } }),

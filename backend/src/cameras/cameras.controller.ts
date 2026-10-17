@@ -8,6 +8,7 @@ import { redactRtsp } from '../common/secrets';
 import { SiteId } from '../tenant/site-id';
 import { RequireCapability, siteForbidden } from '../tenant/tenant.module';
 import { CamerasService } from './cameras.service';
+import { frigateSlug } from './cameras.service';
 
 class CreateCameraDto {
   @IsString() name!: string;
@@ -78,7 +79,7 @@ export class CamerasController {
     const cam = await this.cameras.create({
       name: dto.name,
       rtspUrl: dto.rtspUrl,
-      frigateId: dto.name.toLowerCase().replace(/\s+/g, '_'),
+      frigateId: frigateSlug(dto.name),
       sourceType: dto.sourceType ?? 'rtsp',
       retentionDays: dto.retentionDays ?? 90,
       siteId: dto.siteId ?? siteId,
@@ -111,6 +112,18 @@ export class CamerasController {
     return res;
   }
 
+  @Post(':id/provision')
+  @RequireCapability('cameras.manage')
+  async reprovision(@SiteId() siteId: string, @Param('id') id: string) {
+    // Manual reconnect: the MJPEG player retries on its own and Frigate
+    // reopens dropped streams by itself, but a row whose provisioning once
+    // deferred (phone offline, wrong URL) never retries — this re-runs it
+    // with the stored URL and restarts Frigate on success.
+    const cam = await this.cameras.reprovision(id, siteId);
+    this.audit.record('camera.provision', 'camera', undefined, siteId);
+    return cam;
+  }
+
   @Get(':id/stream') async stream(@SiteId() siteId: string, @Param('id') id: string) {
     await this.inSite(id, siteId);
     return this.cameras.stream(id);
@@ -129,6 +142,9 @@ export class CamerasController {
     const siteId = this.cameras.verifyView(token as string, id);
     // First frame up front: failure here is a 400 (unknown/no frame) so the
     // player offers retry; afterwards the loop best-efforts until disconnect.
+    // The camera/site check happens ONCE here — the loop reuses the Frigate key
+    // so no per-frame DB round-trip sits between capture and pixels.
+    const frigateKey = await this.cameras.mjpegStreamKey(id, siteId);
     const first = await this.cameras.mjpegFrame(id, siteId);
     res.setHeader('Content-Type', 'multipart/x-mixed-replace; boundary=frame');
     res.setHeader('Cache-Control', 'no-store');
@@ -144,17 +160,20 @@ export class CamerasController {
     try {
       await send(first.jpeg);
       res.write('\r\n');
+      // Poll at the source's frame rate, not slower: Frigate refreshes
+      // latest.jpg faster than the old 500ms sleep, so that sleep WAS the
+      // live-view latency. Duplicate frames are dropped instead of relayed —
+      // same visual latency, a fraction of the bandwidth and browser decode.
+      let lastSent = first.jpeg;
       for (;;) {
         if (res.writableEnded) break;
-        await pause(500);
+        await pause(150);
         if (res.writableEnded) break;
-        try {
-          const { jpeg } = await this.cameras.mjpegFrame(id, siteId);
-          await send(jpeg);
-          res.write('\r\n');
-        } catch {
-          /* transient Frigate/read failure: skip the frame, keep streaming */
-        }
+        const jpeg = await this.cameras.mjpegSnapshot(frigateKey);
+        if (!jpeg || jpeg.equals(lastSent)) continue;
+        lastSent = jpeg;
+        await send(jpeg);
+        res.write('\r\n');
       }
     } catch {
       /* client went away; stop looping */

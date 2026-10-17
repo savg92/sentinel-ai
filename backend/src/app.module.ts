@@ -4,6 +4,7 @@ import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { correlationMiddleware } from './common/correlation';
 import { RedisThrottlerStorage, ThrottlerStorageModule } from './common/throttle-redis';
 import { AnalyticsModule } from './analytics/analytics.module';
+import { AreasModule } from './areas/areas.module';
 import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './auth/jwt.guard';
 import { CamerasModule } from './cameras/cameras.module';
@@ -32,6 +33,7 @@ import { AuditModule } from './audit/audit.module';
     }),
     DbModule,
     AnalyticsModule,
+    AreasModule,
     AuthModule,
     CamerasModule,
     EventsModule,

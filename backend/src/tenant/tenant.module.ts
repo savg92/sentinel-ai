@@ -153,13 +153,16 @@ export class TenantService {
   async transact<T>(siteId: string | null | undefined, fn: () => Promise<T>): Promise<T> {
     if (!this.prisma || !siteId || txStore.getStore()) return fn();
     const client = this.prisma as unknown as {
-      $transaction: (fn: (tx: unknown) => Promise<T>) => Promise<T>;
+      $transaction: (fn: (tx: unknown) => Promise<T>, opts?: { timeout?: number }) => Promise<T>;
       $executeRaw: (q: TemplateStringsArray, ...v: unknown[]) => Promise<unknown>;
     };
+    // Long ceiling: provisioning (preflight + Frigate restart + frame wait)
+    // runs inside request handlers; the default 5s transaction timeout turned
+    // every slow-but-successful provision into a 500 with a dead audit drain.
     return client.$transaction(async (tx) => {
       await (tx as typeof client).$executeRaw`SELECT set_config('app.site_id', ${siteId}, true)`;
       return txStore.run(tx as never, fn);
-    });
+    }, { timeout: 300000 });
   }
 }
 
