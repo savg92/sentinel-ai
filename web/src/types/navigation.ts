@@ -7,4 +7,6 @@ export type NavData = {
   title: string;
   url: string;
   enabled?: boolean;
+  /** Full-page navigation (leaves the Frigate SPA), rendered as an anchor. */
+  external?: boolean;
 };

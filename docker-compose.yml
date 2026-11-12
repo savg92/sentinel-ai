@@ -256,7 +256,7 @@ services:
         condition: service_started
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.backend.rule=Host(`sentinel.local`) && PathPrefix(`/api`, `/socket.io`)"
+      - "traefik.http.routers.backend.rule=Host(`sentinel.local`) && PathPrefix(`/api/v1`, `/socket.io`)"
       - "traefik.http.routers.backend.entrypoints=websecure"
       - "traefik.http.routers.backend.tls=true"
 
@@ -297,13 +297,14 @@ services:
         condition: service_healthy
 
   frontend:
+    # Sentinel AI's UI is the forked Frigate SPA (web/). It serves the SPA and
+    # proxies Frigate's API/streams plus the Sentinel backend on one origin.
+    # The legacy Next.js app is preserved on the `legacy/next-frontend` branch.
     build:
-      context: ./frontend
+      context: ./web
       dockerfile: Dockerfile
       args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://sentinel.local/api/v1}
-        NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:-wss://sentinel.local/socket.io}
-        NEXT_PUBLIC_SITE_ID: ${NEXT_PUBLIC_SITE_ID:-}
+        VITE_API_URL: /sentinel-api
     container_name: sentinel_frontend
     # Ceiling sized from measured usage with ~2x headroom, so a
     # runaway can never starve the media stack on this 8GB host
@@ -315,8 +316,12 @@ services:
           cpus: "1.0"
     restart: unless-stopped
     logging: *log_defaults
+    depends_on:
+      - frigate
+      - backend
     healthcheck:
-      test: ["CMD", "bun", "-e", "const r = await fetch('http://localhost:3000/login'); process.exit(r.ok ? 0 : 1)"]
+      # nginx serves the SPA; /login resolves via try_files to login.html.
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/login || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -342,7 +347,7 @@ services:
           cpus: "0.10"
     restart: unless-stopped
     logging: *log_defaults
-    command: TCP-LISTEN:3000,fork,reuseaddr TCP:frontend:3000
+    command: TCP-LISTEN:3000,fork,reuseaddr TCP:frontend:80
     ports:
       - "127.0.0.1:13001:3000"
 

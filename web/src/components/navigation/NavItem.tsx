@@ -59,6 +59,38 @@ export default function NavItem({
     </NavLink>
   );
 
+  if (item.external) {
+    const anchor = (
+      <a
+        href={item.url}
+        onClick={onClick}
+        className={cn(
+          "flex flex-col items-center justify-center rounded-lg p-[6px]",
+          className,
+          large && "size-12",
+          variants[item.variant ?? "primary"].inactive,
+        )}
+      >
+        <Icon className={large ? "size-6" : "size-5"} />
+      </a>
+    );
+
+    if (isDesktop) {
+      return (
+        <Tooltip>
+          <TooltipTrigger>{anchor}</TooltipTrigger>
+          <TooltipPortal>
+            <TooltipContent side="right">
+              <p>{t(item.title)}</p>
+            </TooltipContent>
+          </TooltipPortal>
+        </Tooltip>
+      );
+    }
+
+    return anchor;
+  }
+
   if (isDesktop) {
     return (
       <Tooltip>

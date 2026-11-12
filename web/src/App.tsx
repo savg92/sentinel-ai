@@ -15,6 +15,8 @@ import useSWR from "swr";
 import { FrigateConfig } from "./types/frigateConfig";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 import { isRedirectingToLogin } from "@/api/auth-redirect";
+import { ThemeProvider } from "@/context/theme-provider";
+import SentinelApp from "@/sentinel/SentinelApp";
 
 const Live = lazy(() => import("@/pages/Live"));
 const Events = lazy(() => import("@/pages/Events"));
@@ -32,6 +34,29 @@ const AccessDenied = lazy(() => import("@/pages/AccessDenied"));
 const Replay = lazy(() => import("@/pages/Replay"));
 
 function App() {
+  // Sentinel AI lives at /sentinel/* with its own auth and shell. Section
+  // changes are full reloads, so branching on the path here is stable.
+  const basePath = (window.baseUrl || "/").replace(/\/$/, "");
+  if (window.location.pathname.startsWith(`${basePath}/sentinel`)) {
+    return (
+      // Sentinel brings its own auth, data, and i18n providers. Frigate's
+      // Providers would fire extra config/auth/locale requests for nothing.
+      <ThemeProvider defaultTheme="system" storageKey="frigate-ui-theme">
+        <BrowserRouter basename={window.baseUrl}>
+          {/* Parent wildcard gives the nested routes in SentinelApp a
+              pathnameBase of /sentinel, so its index route matches. */}
+          <Routes>
+            <Route path="/sentinel/*" element={<SentinelApp />} />
+          </Routes>
+        </BrowserRouter>
+      </ThemeProvider>
+    );
+  }
+
+  return <FrigateApp />;
+}
+
+function FrigateApp() {
   const { data: config } = useSWR<FrigateConfig>("config", {
     revalidateOnFocus: false,
   });

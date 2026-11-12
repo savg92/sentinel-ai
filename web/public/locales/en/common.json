@@ -271,7 +271,8 @@
       "anonymous": "anonymous",
       "logout": "Logout",
       "setPassword": "Set Password"
-    }
+    },
+    "sentinel": "Sentinel AI"
   },
   "toast": {
     "copyUrlToClipboard": "Copied URL to clipboard.",

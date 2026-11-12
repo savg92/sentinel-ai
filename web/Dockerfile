@@ -8,6 +8,9 @@ FROM --platform=$BUILDPLATFORM node:20 AS build
 WORKDIR /work
 # Vite + tsc on a 100k-LOC tree aborts at Node's default heap ceiling.
 ENV NODE_OPTIONS=--max-old-space-size=4096
+# Sentinel backend is same-origin behind this nginx (see nginx.conf).
+ARG VITE_API_URL=/sentinel-api
+ENV VITE_API_URL=$VITE_API_URL
 COPY package.json package-lock.json ./
 RUN npm install
 COPY . .

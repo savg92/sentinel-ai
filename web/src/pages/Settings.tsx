@@ -47,7 +47,6 @@ import UsersView from "@/views/settings/UsersView";
 import RolesView from "@/views/settings/RolesView";
 import UiSettingsView from "@/views/settings/UiSettingsView";
 import ProfilesView from "@/views/settings/ProfilesView";
-import FrigatePlusSettingsView from "@/views/settings/FrigatePlusSettingsView";
 import MediaSyncSettingsView from "@/views/settings/MediaSyncSettingsView";
 import RegionGridSettingsView from "@/views/settings/RegionGridSettingsView";
 import Go2RtcStreamsSettingsView from "@/views/settings/Go2RtcStreamsSettingsView";
@@ -180,7 +179,6 @@ const allSettingsViews = [
   "users",
   "roles",
   "notifications",
-  "frigateplus",
   "mediaSync",
   "regionGrid",
 ] as const;
@@ -438,10 +436,6 @@ const settingsGroups = [
   {
     label: "notifications",
     items: [{ key: "notifications", component: NotificationsSettingsPage }],
-  },
-  {
-    label: "frigateplus",
-    items: [{ key: "frigateplus", component: FrigatePlusSettingsView }],
   },
   {
     label: "maintenance",
