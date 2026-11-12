@@ -1,0 +1,13 @@
+# Step 1 of the web-fork migration: run the forked Frigate SPA next to the
+# upstream Frigate container. Local-only; not part of the supported topology.
+services:
+  web-fork:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    container_name: sentinel_web_fork
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:80"
+    depends_on:
+      - frigate
