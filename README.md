@@ -43,7 +43,7 @@ flowchart TD
     RETENTION --> API
     HEALTH --> API
 
-    API -->|REST + WebSockets| WEB["Frontend (Next.js)"]
+    API -->|REST + WebSockets| WEB["Frontend (Frigate web fork + Sentinel)"]
 ```
 
 A given detection event flows *sequentially* through Behavior → Face → Rule Engine → Threat Scoring → Notifications (see `03-architecture.md` §1.2); the diagram above shows the deployable components, which run as independently-scalable services rather than one monolith.
@@ -67,7 +67,7 @@ All system documentation, architecture decision records, and specification manua
 10. [09 Testing Strategy](./docs/09-testing.md) — Full testing pyramid: unit, integration, E2E, AI evaluation, performance, reliability, security, hardware validation.
 11. [10 Product Roadmap](./docs/10-roadmap.md) — Milestone breakdown from Foundation (M0) to Platform (M4).
 12. [11 Agent Interface](./docs/11-agent-interface.md) — Agent-operable CLI commands plus stdio MCP tool mirror with contract mapping (implemented: `cli/`).
-13. [12 Dashboard Localization](./docs/12-localization.md) — EN/ES/DE UI string inventory, locale strategy, and key/format conventions (implemented in `frontend/src`).
+13. [12 Dashboard Localization](./docs/12-localization.md) — EN/ES/DE UI string inventory, locale strategy, and key/format conventions (implemented in `web/src/sentinel`).
 
 ### Architecture Decision Records (ADRs)
 - [ADR-001: Frigate as NVR Core](./docs/adr/ADR-001-frigate.md)
@@ -89,7 +89,7 @@ All system documentation, architecture decision records, and specification manua
 
 ## ⚡ Tech Stack Summary
 
-- **Frontend**: Next.js, TypeScript
+- **Frontend**: Forked Frigate web UI (React + Vite), with Sentinel AI at `/sentinel/*`
 - **Backend API**: NestJS, TypeScript, BullMQ
 - **AI Services**: Python 3.11+, FastAPI, OpenCV, PyTorch / InsightFace
 - **Database**: PostgreSQL 18+ with `pgvector` extension
