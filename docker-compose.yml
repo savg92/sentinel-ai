@@ -148,6 +148,9 @@ services:
     # and both reach it over the internal Docker network.
 
   frigate:
+    # Select exactly one recorder: COMPOSE_PROFILES=frigate (default in
+    # .env.example) or lightnvr. NVR_PROVIDER must match.
+    profiles: ["frigate"]
     # Pinned by digest, NOT the mutable `stable` tag: a routine
     # `docker compose pull` could otherwise swap this 6.6GB image — the one
     # that owns detection — with no review and no rollback. To upgrade
@@ -190,6 +193,54 @@ services:
     # internally by the backend. All operator-facing traffic goes through the
     # Sentinel dashboard, not Frigate's UI directly.
 
+  lightnvr:
+    # Alternative recorder (COMPOSE_PROFILES=lightnvr, NVR_PROVIDER=lightnvr).
+    # Pulls the published image; pin a digest in production the same way
+    # Frigate is pinned above.
+    profiles: ["lightnvr"]
+    image: ghcr.io/opensensor/lightnvr:latest
+    container_name: sentinel_lightnvr
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: "2.0"
+    restart: unless-stopped
+    logging: *log_defaults
+    # Stock entrypoint creates lightnvr.ini on first boot, then hands control to
+    # our wrapper, which rewrites the Sentinel-owned keys (web auth, MQTT,
+    # retention) before /bin/start.sh. lightnvr.ini has no env expansion, so
+    # this is the only supported way to keep credentials out of the image.
+    entrypoint: ["/usr/local/bin/docker-entrypoint.sh", "/bin/sh", "/opt/sentinel/lightnvr-entrypoint.sh"]
+    environment:
+      TZ: ${TZ:-UTC}
+      LIGHTNVR_ADMIN_USERNAME: ${LIGHTNVR_USERNAME:-admin}
+      LIGHTNVR_ADMIN_PASSWORD: ${LIGHTNVR_PASSWORD:-admin}
+      # Reuse the existing broker account: mosquitto ACL grants it write on
+      # lightnvr/# as well as frigate/#.
+      LIGHTNVR_MQTT_HOST: mosquitto
+      LIGHTNVR_MQTT_USERNAME: frigate
+      LIGHTNVR_MQTT_PASSWORD: ${FRIGATE_MQTT_PASSWORD:?set from secrets/frigate_mqtt_password.txt}
+      LIGHTNVR_RETENTION_DAYS: ${LIGHTNVR_RETENTION_DAYS:-30}
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - ./scripts/lightnvr-entrypoint.sh:/opt/sentinel/lightnvr-entrypoint.sh:ro
+      # The image declares these subpaths as VOLUME. Mount each one explicitly;
+      # a single parent mount would leave database/recordings in anonymous
+      # volumes that vanish when the container is recreated.
+      - lightnvr_config:/etc/lightnvr
+      - lightnvr_database:/var/lib/lightnvr/data/database
+      - lightnvr_recordings:/var/lib/lightnvr/data/recordings
+      - lightnvr_models:/var/lib/lightnvr/data/models
+    # 8080 stays internal: the backend proxies snapshots, playback and clips,
+    # so the recorder UI is never exposed to the LAN.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
   backend:
     build:
       context: ./backend
@@ -226,7 +277,12 @@ services:
       CHANNEL_CONFIG_KEY_FILE: /run/secrets/channel_config_key
       AI_SERVICE_TOKEN_FILE: /run/secrets/ai_service_token
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false} # true when the API is served over TLS (Traefik)
+      NVR_PROVIDER: ${NVR_PROVIDER:-frigate} # frigate | lightnvr — must match COMPOSE_PROFILES
+      FRIGATE_URL: ${FRIGATE_URL:-http://frigate:5000}
       FRIGATE_CONFIG_PATH: /config/frigate.yml # UI provisioning target (see volumes); unset to disable file provisioning
+      LIGHTNVR_URL: ${LIGHTNVR_URL:-http://lightnvr:8080}
+      LIGHTNVR_USERNAME: ${LIGHTNVR_USERNAME:-admin}
+      LIGHTNVR_PASSWORD: ${LIGHTNVR_PASSWORD:-admin}
       MFA_ENFORCE: ${MFA_ENFORCE:-true} # false allows password-only login (not recommended)
       HARDWARE_PROFILE: auto # auto | development | budget | recommended | performance — see FR-HOS-03
       CORS_ORIGINS: ${CORS_ORIGINS:-https://sentinel.local} # comma-separated dashboard origins allowed to call the API
@@ -396,6 +452,10 @@ volumes:
   redis_data:
   mosquitto_data:
   frigate_media:
+  lightnvr_config:
+  lightnvr_database:
+  lightnvr_recordings:
+  lightnvr_models:
   ai_models:
   snapshot_data:
 

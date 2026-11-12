@@ -48,6 +48,16 @@ describe('UI provisioning helpers', () => {
     const cam = (doc.cameras as Record<string, Record<string, Record<string, unknown>>>)['probe_cam'];
     expect(cam.detect).toMatchObject({ width: 1280, height: 720 });
     expect(cam.ffmpeg.inputs).toEqual([{ path: 'http://h/video', roles: ['detect', 'record'] }]);
+    // Recording is opt-in in Frigate 0.12+: without this block playback and
+    // clip export have nothing to serve.
+    expect(cam.record).toMatchObject({ enabled: true, continuous: { days: 90 } });
+  });
+
+  it('carries the camera retention window into the record block', () => {
+    const doc = parseYaml(`cameras:\n${renderFrigateCamera('cam', 'rtsp://h/x', 640, 480, 30).split('\n').map((l) => `  ${l}`).join('\n')}`) as {
+      cameras: Record<string, { record: { enabled: boolean; continuous: { days: number } } }>;
+    };
+    expect(doc.cameras.cam.record).toMatchObject({ enabled: true, continuous: { days: 30 } });
   });
 
   it('inserts indented under cameras:, replaces idempotently, and never touches hand blocks', () => {

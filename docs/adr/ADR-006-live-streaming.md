@@ -79,3 +79,12 @@ So live view is **Frigate `latest.jpg` snapshots proxied by the backend and re-e
 Delivered rate through the public endpoint went **1.75 → 6.4 fps**; the residual floor is camera-side encode + LAN transit.
 
 **What this amendment does not change:** §4's port-exposure trade-off still stands for operators who publish 8554/8555, and go2rtc remains bundled (ADR-001) — it is simply not in the live-view path anymore. Should a future source tolerate extra connections, WebRTC can be reintroduced as an *additional* tier behind a per-camera capability check rather than a default, since the failure mode it fixes (poll jitter) is now small.
+
+## 8. Amendment (2026-11-01): audio, playback, and client-side capture
+
+MJPEG carries pictures only, and the dashboard still needs the rest of an operator's toolkit. Each addition stays deliberately optional so a constrained camera or a missing recording never degrades live view:
+
+- **Audio** — `GET /cameras/:id/audio` spawns one ffmpeg pull of the camera source and relays MP3, only after the operator presses Sound. Constrained phones cap concurrent consumers, so silence is the correct default; a camera without an audio track answers 503 and the UI says so.
+- **Playback** — Frigate owns recordings. Provisioning writes `record.enabled: true` with `record.continuous.days` set to the camera's `retention_days` (Frigate 0.12+ leaves recording off otherwise, so the `record` input role alone produced no footage). `GET /cameras/:id/vod/*` proxies nginx-vod HLS and rewrites every playlist URI to a token-carrying backend URL (hls.js for Chrome/Firefox, native HLS for Safari); `GET /cameras/:id/clip` streams Frigate's on-demand MP4 export for evidence. Sentinel never copies or re-encodes footage.
+- **Live record** — the browser captures the on-screen MJPEG frames via canvas + `MediaRecorder` (plus relayed audio when Sound is on). No server transcode, no extra camera connection; capture rate is bounded by the MJPEG delivery rate (currently ~6–8 fps).
+- **Zoom** — digital zoom/pan in the player works on any camera (1×–8×). ONVIF `zoomIn`/`zoomOut` are offered additionally when the camera exposes optical zoom.

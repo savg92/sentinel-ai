@@ -5,6 +5,7 @@ import { Upload } from 'lucide-react';
 import { apiJson } from '../../../lib/api-client';
 import { qk } from '../../../lib/query-keys';
 import { getAccessToken } from '../../../lib/api';
+import { FaceThumb } from '../../../components/FaceThumb';
 import { formatDate } from '../../../lib/format';
 import { useLocale } from '../../../components/LocaleProvider';
 import { Badge } from '../../../components/ui/badge';
@@ -15,7 +16,7 @@ import { Input } from '../../../components/ui/input';
 interface Recognition {
   id: string;
   similarity: number | null;
-  snapshotPath: string | null;
+  hasPhoto?: boolean;
   createdAt: string;
 }
 interface History {
@@ -101,11 +102,19 @@ export default function FaceDetail({ params }: { params: { id: string } }) {
           <CardTitle>{tr('faces.recentTitle')}</CardTitle>
         </CardHeader>
         <CardContent>
-          <ul className="space-y-2 text-sm">
-            {history.recent.map((r) => (
-              <li key={r.id}>{formatDate(locale, r.createdAt)} — similarity {r.similarity?.toFixed(3) ?? '—'}</li>
-            ))}
-          </ul>
+          {history.recent.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{tr('faces.noRecent')}</p>
+          ) : (
+            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+              {history.recent.map((r) => (
+                <li key={r.id} className="space-y-1">
+                  <FaceThumb recognitionId={r.id} alt={tr('faces.photoAlt')} className="aspect-square h-auto w-full" />
+                  <p className="text-xs text-muted-foreground">{formatDate(locale, r.createdAt)}</p>
+                  <p className="text-xs text-muted-foreground">{tr('faces.bestSimilarity', { value: r.similarity?.toFixed(3) ?? '—' })}</p>
+                </li>
+              ))}
+            </ul>
+          )}
         </CardContent>
       </Card>
     </div>

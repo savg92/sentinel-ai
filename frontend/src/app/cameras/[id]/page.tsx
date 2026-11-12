@@ -1,11 +1,13 @@
 'use client';
 import { useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { Plus, Trash2, ZoomIn, ZoomOut } from 'lucide-react';
+import { PlaybackPlayer } from '../../../components/PlaybackPlayer';
 import { useCamera, usePtzCamera } from '../../../lib/queries/cameras';
 import { useCameraZones, useCreateZone, useDeleteZone } from '../../../lib/queries/zones';
 import type { Point } from '../../../components/ZoneEditor';
 import { ZoneEditor } from '../../../components/ZoneEditor';
 import { CameraFrame } from '../../../components/CameraFrame';
+import { OnvifMediaCard } from '../../../components/OnvifMediaCard';
 import { useAreas } from '../../../lib/queries/areas';
 import { useLocale } from '../../../components/LocaleProvider';
 import { Badge } from '../../../components/ui/badge';
@@ -31,6 +33,7 @@ export default function CameraDetail({ params }: { params: { id: string } }) {
   const [zoneName, setZoneName] = useState('');
   const [zoneMult, setZoneMult] = useState('1.0');
   const [polygon, setPolygon] = useState<Point[]>([]);
+  const [showZoneForm, setShowZoneForm] = useState(false);
 
   async function sendPtz(action: string, extra?: Record<string, unknown>) {
     try {
@@ -59,6 +62,14 @@ export default function CameraDetail({ params }: { params: { id: string } }) {
           <CameraFrame cameraId={params.id} name={camera?.name ?? ''} areaNames={areaNames} />
         </CardContent>
       </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>{tr('playback.title')}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <PlaybackPlayer cameraId={params.id} frigateKey={camera.frigateId ?? params.id} />
+        </CardContent>
+      </Card>
       {camera?.onvifHost && (
         <Card>
           <CardHeader>
@@ -76,6 +87,26 @@ export default function CameraDetail({ params }: { params: { id: string } }) {
             <div className="flex justify-center">
               <Button variant="outline" onClick={() => sendPtz('down')}>{tr('cameras.ptzDown')}</Button>
             </div>
+            <div className="flex justify-center gap-2">
+              <Button
+                variant="outline"
+                onClick={async () => {
+                  await sendPtz('zoomIn');
+                  setTimeout(() => void sendPtz('stop'), 500);
+                }}
+              >
+                <ZoomIn /> {tr('cameras.ptzZoomIn')}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={async () => {
+                  await sendPtz('zoomOut');
+                  setTimeout(() => void sendPtz('stop'), 500);
+                }}
+              >
+                <ZoomOut /> {tr('cameras.ptzZoomOut')}
+              </Button>
+            </div>
             <div className="flex gap-2 pt-2">
               <Input placeholder={tr('cameras.ptzPresetPh')} value={preset} onChange={(e) => setPreset(e.target.value)} />
               <Button variant="secondary" onClick={() => sendPtz('preset', { preset })}>{tr('cameras.ptzGo')}</Button>
@@ -83,6 +114,7 @@ export default function CameraDetail({ params }: { params: { id: string } }) {
           </CardContent>
         </Card>
       )}
+      {camera && (camera.onvifHost || camera.rtspUrl) && <OnvifMediaCard cameraId={params.id} />}
       {msg && <p className="text-sm text-muted-foreground">{msg}</p>}
       <Card>
         <CardHeader>
@@ -90,6 +122,11 @@ export default function CameraDetail({ params }: { params: { id: string } }) {
         </CardHeader>
         <CardContent className="space-y-4">
           <p className="text-sm text-muted-foreground">{tr('zones.detailHelp')}</p>
+          <div>
+            <Button type="button" variant={showZoneForm ? 'outline' : 'default'} onClick={() => setShowZoneForm((v) => !v)}>
+              <Plus /> {showZoneForm ? tr('zones.cancel') : tr('zones.newButton')}
+            </Button>
+          </div>
           {zones.length > 0 && (
             <ul className="divide-y divide-border">
               {zones.map((z) => (
@@ -105,6 +142,7 @@ export default function CameraDetail({ params }: { params: { id: string } }) {
               ))}
             </ul>
           )}
+          {showZoneForm && (
           <form
             onSubmit={async (e) => {
               e.preventDefault();
@@ -112,6 +150,7 @@ export default function CameraDetail({ params }: { params: { id: string } }) {
               await createZone.mutateAsync({ name: zoneName.trim(), polygonCoords: polygon, threatMultiplier: Number(zoneMult) || 1.0 });
               setZoneName('');
               setPolygon([]);
+              setShowZoneForm(false);
             }}
             className="space-y-3"
           >
@@ -125,12 +164,12 @@ export default function CameraDetail({ params }: { params: { id: string } }) {
                 <Input id="dz-mult" value={zoneMult} onChange={(e) => setZoneMult(e.target.value)} />
               </div>
             </div>
-            <ZoneEditor value={polygon} onChange={setPolygon} />
+            <ZoneEditor value={polygon} onChange={setPolygon} cameraId={params.id} />
             <Button type="submit" disabled={polygon.length < 3 || !zoneName.trim()}>{tr('zones.create')}</Button>
           </form>
+          )}
         </CardContent>
       </Card>
-      <p className="text-sm text-muted-foreground">{tr('cameras.recordingsNote')}</p>
       </>
       )}
     </div>

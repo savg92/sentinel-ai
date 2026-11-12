@@ -1,6 +1,12 @@
 # syntax=docker/dockerfile:1.7
 FROM oven/bun:1-slim
 WORKDIR /app
+# ffmpeg relays live camera audio as streamable MP3 (GET /cameras/:id/audio).
+# The live picture itself is MJPEG snapshots and needs no media tooling; this
+# is only for the opt-in "listen" control, so it stays a separate layer.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
 COPY package.json bun.lock ./
 # Cache mounts keep the dependency layer reusable across rebuilds without
 # baking a package cache into the image or into the build cache itself

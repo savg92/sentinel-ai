@@ -79,6 +79,46 @@ describe('IngestService classification (FR-EIS-02/03)', () => {
     expect(await events.get('evt9')).not.toBeNull();
   });
 
+  it('fans a LightNVR payload out into one durable event per mapped label', async () => {
+    const { events, ingest } = wire();
+    const payload = {
+      stream: 'front_door',
+      timestamp: 1_700_000_000,
+      snapshot_url: '/api/snapshots/front_door/1700000000.jpg',
+      detections: [
+        { label: 'person', x: 0.1, y: 0.2, width: 0.3, height: 0.4, zone_id: 'door' },
+        { label: 'motion' },
+        { label: 'vehicle', x: 0.5, y: 0.5, width: 0.2, height: 0.2 },
+      ],
+    };
+    const res = (await ingest.handle('lightnvr/detections/front_door', JSON.stringify(payload))) as {
+      durable: boolean;
+      events: Array<{ eventId: string; label: string }>;
+    };
+    expect(res.durable).toBe(true);
+    expect(res.events.map((e) => e.label)).toEqual(['person', 'car']);
+    expect((await events.get('lightnvr:front_door:1700000000:0:person'))?.objectType).toBe('person');
+    expect((await events.get('lightnvr:front_door:1700000000:2:car'))?.objectType).toBe('car');
+    expect((await events.list({})).length).toBe(2);
+  });
+
+  it('deduplicates redelivered LightNVR detections by deterministic id', async () => {
+    const { events, ingest } = wire();
+    const raw = JSON.stringify({ stream: 'porch', timestamp: 1_700_000_100, detections: [{ label: 'person' }] });
+    await ingest.handle('lightnvr/detections/porch', raw);
+    await ingest.handle('lightnvr/detections/porch', raw);
+    expect((await events.list({})).length).toBe(1);
+  });
+
+  it('ignores the binary LightNVR snapshot topic and non-durable detections', async () => {
+    const { events, ingest } = wire();
+    expect(await ingest.handle('lightnvr/detections/porch/snapshot', 'jpeg')).toEqual({ ephemeral: true });
+    expect(
+      await ingest.handle('lightnvr/detections/porch', JSON.stringify({ stream: 'porch', timestamp: 1, detections: [{ label: 'motion' }] })),
+    ).toEqual({ ephemeral: true, kind: 'lightnvr' });
+    expect(await events.list({})).toEqual([]);
+  });
+
   it('rejects reindex commands without a site_id', async () => {
     const { ingest } = wire();
     expect(await ingest.handle('sentinel/site-a/commands/face_reindex', '{}')).toEqual({ error: true, reason: 'missing site_id' });

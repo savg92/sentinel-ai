@@ -1,7 +1,6 @@
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { existsSync, readFileSync, writeFileSync } from 'fs';
-import { Socket } from 'net';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import type { Camera as CameraRow } from '@prisma/client';
 import { redactRtsp } from '../common/secrets';
@@ -9,7 +8,15 @@ import { isUuid } from '../common/uuid';
 import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
 import { ptzRequest, discoverStreamUri, type OnvifDevice, type PtzAction } from './onvif-ptz';
+import { encoderOptions, listEncoders, listProfiles, setEncoder, streamUri, type EncoderPatch } from './onvif-media';
 import { siteForbidden } from '../tenant/tenant.module';
+import { createNvrProvider } from '../nvr/nvr';
+import type { NvrProvider, NvrTarget, SnapshotOptions } from '../nvr/nvr.types';
+import { hasRedactedCredentials, normalizeStreamUrl, preflightStream, probeHttpResolution, validStreamUrl } from '../nvr/stream-utils';
+
+// Re-exported for existing callers/tests; the implementations live in the NVR
+// layer so both the Frigate and LightNVR drivers share one validation surface.
+export { digestAuthHeader, hasRedactedCredentials, jpegSize, normalizeStreamUrl, preflightStream, probeHttpResolution, validStreamUrl } from '../nvr/stream-utils';
 
 /**
  * UI provisioning: the backend owns exactly the marked managed section
@@ -21,7 +28,22 @@ import { siteForbidden } from '../tenant/tenant.module';
 const MANAGED_BEGIN = 'sentinel-managed-begin';
 const MANAGED_END = 'sentinel-managed-end';
 const FRIGATE_KEY_RE = /^[a-z0-9_]{1,100}$/;
-const STREAM_URL_RE = /^(rtsp|http|https):\/\/[^\s"'`$&|<>]{1,500}$/;
+/** Shared live-frame TTL. Viewers poll at 150ms, so a slightly shorter window
+ * collapses every viewer onto one upstream fetch without adding visible lag. */
+const FRAME_CACHE_MS = 100;
+
+/** Live-view quality levels. Resolution caps bandwidth; JPEG quality trims
+ * the rest. Frigate applies both to latest.jpg on demand. */
+export type LiveQuality = 'low' | 'medium' | 'high';
+export const LIVE_QUALITY: Record<LiveQuality, { height?: number; quality: number }> = {
+  low: { height: 360, quality: 55 },
+  medium: { height: 720, quality: 75 },
+  high: { quality: 90 },
+};
+
+export function liveQuality(value: string | undefined): LiveQuality {
+  return value === 'low' || value === 'medium' || value === 'high' ? value : 'high';
+}
 
 /** input_args tuned per transport: HTTP(S) is MJPEG (independent frames, no
  * -rtsp_transport — Frigate injects it by default and it kills HTTP inputs);
@@ -34,222 +56,15 @@ export function frigateInputArgs(streamUrl: string): string {
   return '-rtsp_transport tcp -avoid_negative_ts make_zero -fflags +genpts+igndts+discardcorrupt -timeout 60000000 -use_wallclock_as_timestamps 1';
 }
 
-/** The list/detail endpoints serialize credentials redacted (`***`). If that
- * redacted form is ever submitted back (e.g. saving an edit form prefilled
- * with it), the literal stars would be stored and provisioned. Reject loudly
- * instead of bricking the camera — 400, never silent. */
-export function hasRedactedCredentials(u: string): boolean {
-  return u.includes('***');
+/** Epoch seconds from an ISO timestamp or a numeric string; fallback when unparseable. */
+function parseEpoch(value: string | undefined, fallback: number): number {
+  if (!value) return fallback;
+  const n = Number(value);
+  if (Number.isFinite(n) && n > 0) return Math.floor(n);
+  const d = Date.parse(value);
+  return Number.isFinite(d) ? Math.floor(d / 1000) : fallback;
 }
 
-/** Canonical stream identity for duplicate detection: scheme + host + port +
- * path, lowercased, credentials and query stripped. Two cameras on the same
- * identity make the source serve it twice — phone apps silently starve the
- * second consumer (EOF / no frames), so provisioning refuses it outright. */
-export function normalizeStreamUrl(u: string): string | null {
-  try {
-    const p = new URL(u);
-    if (!['rtsp:', 'http:', 'https:'].includes(p.protocol) || !p.hostname) return null;
-    const port = p.port || (p.protocol === 'rtsp:' ? '554' : p.protocol === 'https:' ? '443' : '80');
-    return `${p.protocol}//${p.hostname.toLowerCase()}:${port}${p.pathname.toLowerCase()}`;
-  } catch {
-    return null;
-  }
-}
-
-/** RFC 2617 Digest response (qop=auth). IP Webcam serves RTSP Digest-only:
- * preemptive Basic makes it hang up, so challenge-response is mandatory. */
-export function digestAuthHeader(
-  username: string,
-  password: string,
-  method: string,
-  uri: string,
-  realm: string,
-  nonce: string,
-  qop = 'auth',
-  nc = '00000001',
-  cnonce = randomBytes(8).toString('hex'),
-): string {
-  const md5 = (s: string) => createHash('md5').update(s).digest('hex');
-  const ha1 = md5(`${username}:${realm}:${password}`);
-  const ha2 = md5(`${method}:${uri}`);
-  const response = md5(`${ha1}:${nonce}:${nc}:${cnonce}:${qop}:${ha2}`);
-  return `Digest username="${username}", realm="${realm}", nonce="${nonce}", uri="${uri}", response="${response}", qop=${qop}, nc=${nc}, cnonce="${cnonce}"`;
-}
-
-function parseChallenge(header: string): { realm: string; nonce: string; qop: string } | null {
-  const realm = header.match(/realm="([^"]+)"/)?.[1];
-  const nonce = header.match(/nonce="([^"]+)"/)?.[1];
-  const qop = header.match(/qop=(?:"([^"]+)"|([^,\s]+))/)?.[1] ?? header.match(/qop=(?:"([^"]+)"|([^,\s]+))/)?.[2] ?? 'auth';
-  if (!realm || !nonce) return null;
-  return { realm, nonce, qop: qop.split(',')[0].trim() || 'auth' };
-}
-
-/** Preflight a stream BEFORE touching Frigate config: TCP reachability plus
- * a protocol handshake (HTTP ranged GET / RTSP OPTIONS+DESCRIBE with Digest
- * challenge-response). Definite negatives fail closed with a reason;
- * unexpected errors fail open (proceed) so a quirky-but-working camera is
- * never blocked. */
-export async function preflightStream(streamUrl: string, timeoutMs = 8000): Promise<{ ok: boolean; reason: string }> {
-  let parsed: URL;
-  try {
-    parsed = new URL(streamUrl);
-  } catch {
-    return { ok: false, reason: 'stream URL is not a valid URL' };
-  }
-  const host = parsed.hostname;
-  const port = Number(parsed.port) || (parsed.protocol === 'rtsp:' ? 554 : parsed.protocol === 'https:' ? 443 : 80);
-  if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-    const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), timeoutMs);
-    try {
-      const res = await fetch(streamUrl, { headers: { Range: 'bytes=0-1023' }, signal: ctl.signal });
-      if (res.status === 401 || res.status === 403) return { ok: false, reason: 'camera demands different credentials (HTTP 401/403) — check user:password' };
-      if (res.status >= 400 && res.status !== 416) return { ok: false, reason: `camera answered HTTP ${res.status} — check the URL` };
-      try {
-        await res.arrayBuffer();
-      } catch {
-        /* body aborted on purpose after headers */
-      }
-      return { ok: true, reason: 'reachable' };
-    } catch (err) {
-      return { ok: false, reason: `camera unreachable at ${host}:${port} (${(err as Error).message})` };
-    } finally {
-      clearTimeout(t);
-    }
-  }
-  if (parsed.protocol === 'rtsp:') {
-    return new Promise((resolve) => {
-      const sock = new Socket();
-      let done = false;
-      let buf = '';
-      let stage: 'options' | 'describe' | 'auth' = 'options';
-      const finish = (r: { ok: boolean; reason: string }) => {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        try {
-          sock.destroy();
-        } catch {
-          /* already gone */
-        }
-        resolve(r);
-      };
-      const timer = setTimeout(() => finish({ ok: false, reason: `camera unreachable at ${host}:${port} (RTSP timeout)` }), timeoutMs);
-      const user = decodeURIComponent(parsed.username);
-      const pass = decodeURIComponent(parsed.password);
-      // ffmpeg-style: absolute credential-less URI in the request line AND
-      // the Digest uri (path-only gets a 401), no preemptive auth (hangs
-      // Digest-only servers), no Accept games.
-      const target = `${parsed.protocol}//${host}:${port}${parsed.pathname}${parsed.search}`;
-      const statusOf = () => Number(buf.match(/RTSP\/1\.0 (\d{3})/)?.[1] ?? 0);
-      const complete = () => /RTSP\/1\.0 \d{3}/.test(buf) && buf.includes('\r\n\r\n');
-      sock.on('data', (chunk: Buffer) => {
-        buf += chunk.toString('latin1');
-        if (!complete()) return;
-        const code = statusOf();
-        if (stage === 'options') {
-          if (code >= 400 && code !== 401) return finish({ ok: false, reason: `camera answered RTSP ${code} to OPTIONS — check host/port` });
-          stage = 'describe';
-          buf = '';
-          sock.write(`DESCRIBE ${target} RTSP/1.0\r\nCSeq: 2\r\nAccept: application/sdp\r\n\r\n`);
-        } else if (stage === 'describe') {
-          if (code === 401) {
-            const www = buf.match(/WWW-Authenticate: Digest ([^\r\n]+)/i)?.[1] ?? '';
-            const chal = parseChallenge(www);
-            if (!chal || user === '') {
-              return finish({ ok: false, reason: 'camera demands RTSP credentials (401) — check user:password' });
-            }
-            stage = 'auth';
-            buf = '';
-            const header = digestAuthHeader(user, pass, 'DESCRIBE', target, chal.realm, chal.nonce, chal.qop);
-            sock.write(`DESCRIBE ${target} RTSP/1.0\r\nCSeq: 3\r\nAccept: application/sdp\r\nAuthorization: ${header}\r\n\r\n`);
-          } else if (code === 404) {
-            return finish({ ok: false, reason: 'no such stream on the camera (RTSP 404) — check the path' });
-          } else if (code >= 400) {
-            return finish({ ok: false, reason: `camera answered RTSP ${code} to DESCRIBE — check the path` });
-          } else if (/^m=video/m.test(buf)) {
-            return finish({ ok: true, reason: 'reachable, video track present' });
-          } else {
-            return finish({ ok: true, reason: 'reachable' });
-          }
-        } else {
-          if (code === 401) return finish({ ok: false, reason: 'camera rejected the credentials (RTSP 401) — check user:password' });
-          if (code === 404) return finish({ ok: false, reason: 'no such stream on the camera (RTSP 404) — check the path' });
-          if (code >= 400) return finish({ ok: false, reason: `camera answered RTSP ${code} to DESCRIBE — check the path` });
-          if (/^m=video/m.test(buf)) return finish({ ok: true, reason: 'reachable, video track present' });
-          return finish({ ok: true, reason: 'reachable' });
-        }
-      });
-      sock.on('error', (err: Error) => finish({ ok: false, reason: `camera unreachable at ${host}:${port} (${err.message})` }));
-      sock.on('close', () => finish({ ok: false, reason: `camera closed the connection at ${host}:${port} — it may cap concurrent consumers` }));
-      sock.connect(port, host, () => {
-        // No preemptive auth: Digest-only servers (IP Webcam) hang up on it.
-        sock.write('OPTIONS * RTSP/1.0\r\nCSeq: 1\r\n\r\n');
-      });
-    });
-  }
-  return { ok: false, reason: `unsupported scheme ${parsed.protocol}` };
-}
-
-/** Dimensions from a JPEG SOFn header (baseline/progressive/others): the
- * frame height and width live right after the marker. Used to size Frigate's
- * detect buffers to what the camera actually sends — upscaling a 640x480
- * source to 1280x720 costs ~3x the frame memory and adds no detail. */
-export function jpegSize(buf: Buffer): { width: number; height: number } | null {
-  let i = 2; // SOI
-  while (i + 9 < buf.length) {
-    if (buf[i] !== 0xff) {
-      i++;
-      continue;
-    }
-    const marker = buf[i + 1];
-    // SOF0..SOF15 except DHT(c4), JPG(c8) and DAC(cc) carry the frame size.
-    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
-      return { height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) };
-    }
-    const len = buf.readUInt16BE(i + 2);
-    if (len < 2) return null;
-    i += 2 + len;
-  }
-  return null;
-}
-
-/** Best-effort source resolution for http(s) MJPEG cameras: read the first
- * chunk of the stream and parse its JPEG header. Failures return null and the
- * caller falls back to the 1280x720 default — never blocks provisioning. */
-export async function probeHttpResolution(streamUrl: string, timeoutMs = 6000): Promise<{ width: number; height: number } | null> {
-  const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), timeoutMs);
-  try {
-    const res = await fetch(streamUrl, { headers: { Range: 'bytes=0-131071' }, signal: ctl.signal });
-    if (!res.ok || !res.body) return null;
-    const reader = res.body.getReader();
-    const chunks: Buffer[] = [];
-    let total = 0;
-    while (total < 131072) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(Buffer.from(value));
-      total += value.length;
-      const joined = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks);
-      const size = jpegSize(joined);
-      if (size) {
-        try {
-          await reader.cancel();
-        } catch {
-          /* stream already ended */
-        }
-        return size;
-      }
-    }
-    return null;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(t);
-  }
-}
 /** Display name → Frigate key: lowercase, every non [a-z0-9] run becomes one
  * underscore (spaces, hyphens, accents), trimmed. Keys must match
  * FRIGATE_KEY_RE or provisioning refuses them — sanitize here so a name like
@@ -263,31 +78,29 @@ export function frigateSlug(name: string): string {
     .replace(/^_+|_+$/g, '');
   return slug || 'cam';
 }
-/** Strict stream-URL gate: only fetchable schemes, RFC-3986-ish charset, no
- * whitespace/quotes/shell metacharacters (the URL lands in Frigate's ffmpeg
- * command line, so this is a command-injection boundary). */
-export function validStreamUrl(u: string): boolean {
-  if (!STREAM_URL_RE.test(u)) return false;
-  try {
-    const parsed = new URL(u);
-    return !!parsed.hostname && ['rtsp:', 'http:', 'https:'].includes(parsed.protocol);
-  } catch {
-    return false;
-  }
-}
-
 /** Render one managed camera block (mapping body for a key nested under
  * `cameras:` — no base indent; upsertManagedCamera indents on insert).
  * Pure for testing; the `yaml` package guarantees valid output. */
-export function renderFrigateCamera(key: string, streamUrl: string, width?: number | null, height?: number | null): string {
+export function renderFrigateCamera(
+  key: string,
+  streamUrl: string,
+  width?: number | null,
+  height?: number | null,
+  retentionDays?: number | null,
+): string {
   const w = Number.isInteger(width) && (width as number) > 0 && (width as number) <= 7680 ? width : 1280;
   const h = Number.isInteger(height) && (height as number) > 0 && (height as number) <= 4320 ? height : 720;
+  // Frigate 0.12+ disables recording unless asked, so the `record` role alone
+  // produces no footage and playback/clip/retention stay empty. Frigate 0.18
+  // keeps continuous retention in `record.continuous.days`.
+  const days = Number.isInteger(retentionDays) && (retentionDays as number) > 0 ? Math.min(retentionDays as number, 365) : 90;
   const block = {
     ffmpeg: {
       input_args: frigateInputArgs(streamUrl),
       inputs: [{ path: streamUrl, roles: ['detect', 'record'] }],
     },
     detect: { width: w, height: h },
+    record: { enabled: true, continuous: { days } },
   };
   return `${key}:\n${stringifyYaml(block)
     .split('\n')
@@ -381,12 +194,25 @@ export interface Camera {
   bitrateKbps?: number | null;
 }
 
+/** Stored source types age badly: rows created before inference all say
+ * 'rtsp' even when the stream URL is an IP-Webcam-style HTTP/MJPEG feed.
+ * The URL is the ground truth, so derive the label from it and only fall
+ * back to the stored value when the URL says nothing. */
+export function inferSourceType(url: string | null | undefined, stored?: string | null): string {
+  const u = (url ?? '').trim();
+  if (/^https?:\/\//i.test(u)) {
+    return /mjpe?g|mjpg|video|stream|snapshot|\.jpe?g(\?|$)/i.test(u) ? 'mjpeg' : 'http';
+  }
+  if (/^rtsps?:\/\//i.test(u)) return 'rtsp';
+  return stored || 'rtsp';
+}
+
 const toCamera = (e: CameraRow, areaIds: string[] = []): Camera => ({
   id: e.id,
   name: e.name,
   frigateId: e.frigateId,
   rtspUrl: e.rtspUrl ?? '',
-  sourceType: e.sourceType,
+  sourceType: inferSourceType(e.rtspUrl, e.sourceType),
   retentionDays: e.retentionDays,
   siteId: e.siteId,
   areaIds,
@@ -419,8 +245,16 @@ export class CamerasService {
   private readonly log = new Logger(CamerasService.name);
   // Degraded-mode store used when Postgres is unreachable (see DbModule).
   private readonly memory = new Map<string, Camera>();
+  /** Recorder driver chosen once from NVR_PROVIDER (frigate | lightnvr). */
+  private readonly nvr: NvrProvider;
+  /** Shared live-frame cache: N dashboard viewers cost ONE upstream poll per
+   * frame window instead of N independent latest.jpg requests. */
+  private readonly frameCache = new Map<string, { jpeg: Buffer; at: number }>();
+  private readonly frameInflight = new Map<string, Promise<Buffer>>();
 
-  constructor(@Optional() @Inject(PRISMA) private readonly prisma: Prisma) {}
+  constructor(@Optional() @Inject(PRISMA) private readonly prisma: Prisma) {
+    this.nvr = createNvrProvider();
+  }
 
   /** Area ids for one camera (empty when unassigned). */
   private async areaIdsFor(cameraId: string): Promise<string[]> {
@@ -447,19 +281,18 @@ export class CamerasService {
         .filter((c) => !siteId || !c.siteId || c.siteId === siteId)
         .map((c) => ({ ...c, areaIds: c.areaIds ?? [] }));
     }
-    const known = await this.frigateCameraKeys();
+    const known = await this.nvrCameraKeys();
     return all.map((c) => ({ ...c, rtspUrl: redactRtsp(c.rtspUrl), inFrigate: known.includes(c.frigateId) }));
   }
 
   /**
-   * Camera keys Frigate currently serves (via /api/stats). Best-effort:
-   * unknown on any failure, so the dashboard degrades to "not configured"
-   * instead of breaking the list. Lets the UI tell the operator exactly why
-   * a camera shows no picture (missing from config/frigate.yml).
+   * Camera keys the recorder currently serves. Best-effort: unknown on any
+   * failure, so the dashboard degrades to "not configured" instead of
+   * breaking the list. Lets the UI tell the operator exactly why a camera
+   * shows no picture (missing from the NVR configuration).
    */
-  private async frigateCameraKeys(): Promise<string[]> {
-    const cams = await this.frigateStats();
-    return Object.keys(cams ?? {});
+  private async nvrCameraKeys(): Promise<string[]> {
+    return (await this.nvr.cameraKeys()) ?? [];
   }
 
   /**
@@ -473,8 +306,8 @@ export class CamerasService {
    */
   private readonly viewSecret = randomBytes(32);
 
-  mintView(cameraId: string, siteId: string, sub: string): { token: string; expiresIn: number } {
-    const expiresIn = 600;
+  mintView(cameraId: string, siteId: string, sub: string, ttlSeconds = 600): { token: string; expiresIn: number } {
+    const expiresIn = Math.max(60, Math.min(ttlSeconds, 6 * 3600));
     const payload = Buffer.from(JSON.stringify({ cam: cameraId, site: siteId, sub, exp: Date.now() + expiresIn * 1000 })).toString('base64url');
     const sig = createHmac('sha256', this.viewSecret).update(payload).digest('base64url');
     return { token: `${payload}.${sig}`, expiresIn };
@@ -716,58 +549,100 @@ export class CamerasService {
    * Throws 400 when the camera is unknown, cross-site, or Frigate has no
    * frame yet — the player then offers retry instead of hanging.
    */
-  async mjpegFrame(id: string, siteId?: string): Promise<{ cameraId: string; jpeg: Buffer }> {
+  async mjpegFrame(id: string, siteId?: string, opts?: SnapshotOptions): Promise<{ cameraId: string; jpeg: Buffer }> {
     const cam = await this.findById(id);
     if (!cam) throw new BadRequestException('unknown camera');
     if (siteId && cam.siteId && cam.siteId !== siteId) siteForbidden();
-    return { cameraId: id, jpeg: await this.frigateSnapshot(cam.frigateId || id) };
+    return { cameraId: id, jpeg: await this.nvrSnapshot(cam.frigateId || id, opts) };
   }
 
   /** Validate once, then hand back the Frigate camera key: the stream loop
    * re-uses it instead of re-querying the camera (and its areas) per frame,
-   * which was the real live-view latency. */
-  async mjpegStreamKey(id: string, siteId?: string): Promise<string> {
+   * which was the real live-view latency. `sourceHeight` lets the caller
+   * avoid upscaling a 480p camera to a requested 720p frame. */
+  async mjpegTarget(id: string, siteId?: string): Promise<{ key: string; sourceHeight: number | null }> {
+    const cam = await this.findById(id);
+    if (!cam) throw new BadRequestException('unknown camera');
+    if (siteId && cam.siteId && cam.siteId !== siteId) siteForbidden();
+    return { key: cam.frigateId || id, sourceHeight: cam.height ?? null };
+  }
+
+  /** Hot path for an already-authorized stream: no DB work. Returns null on a
+   * transient failure so the loop just skips the frame.
+   *
+   * The cache is what makes live view scale: every dashboard viewer polls at
+   * 150ms, and without it N viewers means N upstream NVR polls per window. A
+   * short TTL collapses them into one fetch, and inflight dedupe covers the
+   * window before the first frame lands. */
+  async mjpegSnapshot(frigateKey: string, opts: SnapshotOptions = {}): Promise<Buffer | null> {
+    try {
+      const cacheKey = `${frigateKey}|${opts.height ?? ''}|${opts.quality ?? ''}`;
+      const cached = this.frameCache.get(cacheKey);
+      if (cached && Date.now() - cached.at < FRAME_CACHE_MS) return cached.jpeg;
+      let inflight = this.frameInflight.get(cacheKey);
+      if (!inflight) {
+        inflight = this.nvr
+          .snapshot(frigateKey, opts)
+          .then((jpeg) => {
+            this.frameCache.set(cacheKey, { jpeg, at: Date.now() });
+            return jpeg;
+          })
+          .finally(() => this.frameInflight.delete(cacheKey));
+        this.frameInflight.set(cacheKey, inflight);
+      }
+      return await inflight;
+    } catch {
+      return null;
+    }
+  }
+
+  private async nvrSnapshot(frigateKey: string, opts?: SnapshotOptions): Promise<Buffer> {
+    try {
+      return await this.nvr.snapshot(frigateKey, opts);
+    } catch (err) {
+      throw new BadRequestException(`live stream unavailable: ${(err as Error).message}`);
+    }
+  }
+
+  /** Fetch an NVR-hosted media path (event snapshots, face crops). */
+  async nvrMedia(pathOrUrl: string): Promise<Buffer> {
+    return this.nvr.fetchMedia(pathOrUrl);
+  }
+
+  /** Frigate camera key for playback/audio (the Sentinel id is not a Frigate name). */
+  private async frigateKeyFor(id: string, siteId?: string): Promise<string> {
     const cam = await this.findById(id);
     if (!cam) throw new BadRequestException('unknown camera');
     if (siteId && cam.siteId && cam.siteId !== siteId) siteForbidden();
     return cam.frigateId || id;
   }
 
-  /** Hot path for an already-authorized stream: Frigate only, no DB work.
-   * Returns null on a transient failure so the loop just skips the frame. */
-  async mjpegSnapshot(frigateKey: string): Promise<Buffer | null> {
+  /**
+   * FR-API-04: segments Frigate actually recorded for [from, to), normalized
+   * to ISO times for the dashboard timeline. Frigate is the source of truth;
+   * Sentinel never copies or re-encodes footage.
+   */
+  async recordings(id: string, from: string, to: string, siteId?: string) {
+    const key = await this.frigateKeyFor(id, siteId);
+    const after = parseEpoch(from, Math.floor(Date.now() / 1000) - 3600);
+    const before = parseEpoch(to, Math.floor(Date.now() / 1000));
     try {
-      return await this.frigateSnapshot(frigateKey);
-    } catch {
-      return null;
-    }
-  }
-
-  private async frigateSnapshot(frigateKey: string): Promise<Buffer> {
-    const base = process.env.FRIGATE_URL ?? 'http://frigate:5000';
-    const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), 8000);
-    try {
-      const snap = await fetch(`${base}/api/${encodeURIComponent(frigateKey)}/latest.jpg`, { signal: ctl.signal });
-      if (!snap.ok) throw new Error(`frigate ${snap.status}`);
-      const jpeg = Buffer.from(await snap.arrayBuffer());
-      if (jpeg.length === 0) throw new Error('empty frame');
-      clearTimeout(t);
-      return jpeg;
+      const segments = await this.nvr.recordings(key, after, before);
+      return {
+        cameraId: id,
+        provider: this.nvr.id,
+        from: new Date(after * 1000).toISOString(),
+        to: new Date(before * 1000).toISOString(),
+        segments,
+      };
     } catch (err) {
-      clearTimeout(t);
-      throw new BadRequestException(`live stream unavailable: ${(err as Error).message}`);
+      throw new BadRequestException(`recordings unavailable: ${(err as Error).message}`);
     }
-  }
-
-  recordings(id: string, from: string, to: string) {
-    // FR-API-04: proxy/link to Frigate-managed recordings for a time range.
-    return { cameraId: id, from, to, url: `${process.env.FRIGATE_URL ?? 'http://frigate:5000'}/vod/${id}?from=${from}&to=${to}` };
   }
 
   /** Drive a PTZ-capable ONVIF camera (06-api-spec §1.2); throws 400 without ONVIF details. */
   async ptz(id: string, action: PtzAction, opts: { preset?: string; speed?: number } = {}, siteId?: string): Promise<{ cameraId: string; action: PtzAction }> {
-    const actions: PtzAction[] = ['up', 'down', 'left', 'right', 'stop', 'preset'];
+    const actions: PtzAction[] = ['up', 'down', 'left', 'right', 'zoomIn', 'zoomOut', 'stop', 'preset'];
     if (!actions.includes(action)) throw new BadRequestException(`unknown ptz action: ${action}`);
     if (this.prisma) {
       const row = await this.prisma.camera.findUnique({ where: { id } });
@@ -794,6 +669,91 @@ export class CamerasService {
     }
   }
 
+  /** ONVIF control plane for one camera row. When no dedicated ONVIF host was
+   * saved, derive it from the stream URL — for IP Webcam and most cheap
+   * cameras the ONVIF service answers on the same host/port as the stream,
+   * with the same credentials, so the media card works without a second
+   * manual configuration. Explicit settings always win; stream credentials
+   * still fill in whatever the operator did not re-enter. */
+  private async onvifDeviceFor(id: string, siteId?: string): Promise<OnvifDevice> {
+    if (!this.prisma) throw new BadRequestException('onvif media requires Postgres-backed camera records');
+    const row = await this.prisma.camera.findUnique({ where: { id } });
+    if (!row) throw new BadRequestException('unknown camera');
+    if (siteId && row.siteId && row.siteId !== siteId) siteForbidden();
+    let fromUrl: OnvifDevice | null = null;
+    try {
+      const parsed = new URL(row.rtspUrl ?? '');
+      if (parsed.hostname) {
+        fromUrl = {
+          host: parsed.hostname,
+          port: parsed.port ? Number(parsed.port) : undefined,
+          username: parsed.username ? decodeURIComponent(parsed.username) : undefined,
+          password: parsed.password ? decodeURIComponent(parsed.password) : undefined,
+        };
+      }
+    } catch {
+      fromUrl = null;
+    }
+    if (row.onvifHost) {
+      return {
+        host: row.onvifHost,
+        port: row.onvifPort ?? fromUrl?.port,
+        username: row.onvifUser ?? fromUrl?.username,
+        password: row.onvifPass ?? fromUrl?.password,
+      };
+    }
+    if (!fromUrl) throw new BadRequestException('camera has no stream URL to derive ONVIF access from — set the ONVIF host explicitly');
+    return fromUrl;
+  }
+
+  /** Media profiles + encoder settings: everything needed to choose live and
+   * recorded video quality without hand-editing camera firmware. */
+  async onvifProfiles(id: string, siteId?: string) {
+    const device = await this.onvifDeviceFor(id, siteId);
+    try {
+      const [profiles, encoders] = await Promise.all([listProfiles(device), listEncoders(device)]);
+      return { cameraId: id, profiles, encoders };
+    } catch (err) {
+      throw new BadRequestException(`onvif media query failed: ${(err as Error).message}`);
+    }
+  }
+
+  /** Adopt a profile's RTSP stream as this camera's source. Frigate records
+   * that stream as-is, so this is also the recording-quality choice. */
+  async onvifApplyProfile(id: string, profileToken: string, siteId?: string) {
+    const device = await this.onvifDeviceFor(id, siteId);
+    let url: string;
+    try {
+      url = await streamUri(device, profileToken);
+    } catch (err) {
+      throw new BadRequestException(`onvif stream selection failed: ${(err as Error).message}`);
+    }
+    const updated = await this.update(id, { rtspUrl: url, sourceType: inferSourceType(url) }, siteId);
+    if (!updated) throw new BadRequestException('camera update failed');
+    return updated;
+  }
+
+  /** Legal values for one encoder — drives the settings dropdowns. */
+  async onvifEncoderOptions(id: string, encoderToken: string, siteId?: string) {
+    const device = await this.onvifDeviceFor(id, siteId);
+    try {
+      return { cameraId: id, ...(await encoderOptions(device, encoderToken)) };
+    } catch (err) {
+      throw new BadRequestException(`onvif encoder options failed: ${(err as Error).message}`);
+    }
+  }
+
+  /** Change encoder quality/fps/bitrate/resolution on the device itself. */
+  async onvifSetEncoder(id: string, encoderToken: string, patch: EncoderPatch, siteId?: string) {
+    const device = await this.onvifDeviceFor(id, siteId);
+    try {
+      const encoders = await setEncoder(device, encoderToken, patch);
+      return { cameraId: id, encoders };
+    } catch (err) {
+      throw new BadRequestException(`onvif encoder update failed: ${(err as Error).message}`);
+    }
+  }
+
   async storageEstimate(id: string) {    const cam = await this.findById(id);
     const retentionDays = cam?.retentionDays ?? 90;
     const { kbps, assumed } = effectiveBitrateKbps(cam ?? {});
@@ -803,6 +763,33 @@ export class CamerasService {
 
   private frigateBase(): string {
     return process.env.FRIGATE_URL ?? 'http://frigate:5000';
+  }
+
+  /** Map a validated /vod wildcard path onto the provider's playback tree.
+   *  Frigate accepts HLS paths under its camera key; LightNVR accepts
+   *  `recording/<id>` (the provider verifies ownership). */
+  async playbackTarget(id: string, path: string, siteId?: string): Promise<NvrTarget> {
+    const key = await this.frigateKeyFor(id, siteId);
+    return this.nvr.playbackTarget(key, path);
+  }
+
+  /** Real stream URL (with credentials) for the opt-in live audio relay. */
+  async audioSource(id: string, siteId?: string): Promise<{ url: string; key: string }> {
+    const cam = await this.findById(id);
+    if (!cam) throw new BadRequestException('unknown camera');
+    if (siteId && cam.siteId && cam.siteId !== siteId) siteForbidden();
+    if (!validStreamUrl(cam.rtspUrl)) throw new BadRequestException('camera has no usable stream URL');
+    return { url: cam.rtspUrl, key: cam.frigateId || id };
+  }
+
+  /** Provider's on-demand/segment MP4 export for a range (download/evidence clip). */
+  async clipTarget(id: string, start: string, end: string, siteId?: string): Promise<NvrTarget> {
+    const key = await this.frigateKeyFor(id, siteId);
+    const s = parseEpoch(start, NaN);
+    const e = parseEpoch(end, NaN);
+    if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) throw new BadRequestException('start/end must be a valid ascending time range');
+    if (e - s > 6 * 3600) throw new BadRequestException('clip range is limited to 6 hours');
+    return this.nvr.clipTarget(key, s, e);
   }
 
   private frigateConfigPath(): string | null {
@@ -902,10 +889,22 @@ export class CamerasService {
    * returns {ok:false, reason} so onboarding still succeeds.
    */
   private async provisionFrigate(cam: Camera, rtspUrl: string): Promise<{ ok: boolean; reason: string }> {
-    if (!FRIGATE_KEY_RE.test(cam.frigateId)) return { ok: false, reason: `unsupported frigate key "${cam.frigateId}" (a-z, 0-9, _) — add it to frigate.yml by hand` };
-    if (!validStreamUrl(rtspUrl)) return { ok: false, reason: 'stream URL must be http(s) or rtsp without spaces/quotes — add it to frigate.yml by hand' };
+    if (!FRIGATE_KEY_RE.test(cam.frigateId)) return { ok: false, reason: `unsupported camera key "${cam.frigateId}" (a-z, 0-9, _) — add it to the NVR by hand` };
+    if (!validStreamUrl(rtspUrl)) return { ok: false, reason: 'stream URL must be http(s) or rtsp without spaces/quotes — add it to the NVR by hand' };
     const preflight = await preflightStream(rtspUrl);
-    if (!preflight.ok) return { ok: false, reason: `pre-flight failed: ${preflight.reason} — not touching Frigate` };
+    if (!preflight.ok) return { ok: false, reason: `pre-flight failed: ${preflight.reason} — not touching the NVR` };
+    // LightNVR has a real camera API: no file rewrite, no restart, and its own
+    // duplicate/status checks. Frigate keeps the managed-file path below.
+    if (this.nvr.provision) {
+      return this.nvr.provision({
+        key: cam.frigateId,
+        streamUrl: rtspUrl,
+        width: cam.width,
+        height: cam.height,
+        fps: cam.fps,
+        retentionDays: cam.retentionDays,
+      });
+    }
     const dupe = await this.duplicateStreamUrl(cam.frigateId, rtspUrl);
     if (dupe) return { ok: false, reason: `that exact stream is already used by "${dupe}" — a second consumer gets no frames (source-side limit). Point this camera at a different stream (e.g. the MJPEG URL alongside an RTSP one).` };
     const cfgPath = this.frigateConfigPath();
@@ -932,7 +931,7 @@ export class CamerasService {
           this.log.log(`camera ${cam.frigateId}: source is ${probed.width}x${probed.height}, detect buffers sized to match`);
         }
       }
-      next = upsertManagedCamera(original, cam.frigateId, renderFrigateCamera(cam.frigateId, rtspUrl, w, h));
+      next = upsertManagedCamera(original, cam.frigateId, renderFrigateCamera(cam.frigateId, rtspUrl, w, h, cam.retentionDays));
       parseYaml(next);
     } catch (err) {
       return { ok: false, reason: `refusing to write invalid frigate config: ${(err as Error).message}` };
@@ -966,6 +965,14 @@ export class CamerasService {
    * file) cameras are left alone — file truth wins for those.
    */
   private async deprovisionFrigate(frigateId: string): Promise<void> {
+    if (this.nvr.deprovision) {
+      try {
+        await this.nvr.deprovision(frigateId);
+      } catch (err) {
+        this.log.warn(`NVR deprovision skipped for ${frigateId}: ${(err as Error).message}`);
+      }
+      return;
+    }
     if (!FRIGATE_KEY_RE.test(frigateId)) return;
     const cfgPath = this.frigateConfigPath();
     if (!cfgPath) return;

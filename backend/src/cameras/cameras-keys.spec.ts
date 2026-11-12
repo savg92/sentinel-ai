@@ -1,5 +1,5 @@
 import { ConflictException } from '@nestjs/common';
-import { CamerasService } from './cameras.service';
+import { CamerasService, inferSourceType } from './cameras.service';
 
 const base = {
   name: 'phone',
@@ -80,5 +80,19 @@ describe('camera site-scoped keys', () => {
     } finally {
       delete (globalThis as unknown as { fetch: unknown }).fetch;
     }
+  });
+});
+
+describe('camera source type', () => {
+  it('labels HTTP/MJPEG feeds from the URL even when the row says rtsp', () => {
+    expect(inferSourceType('http://192.168.1.20:8080/video', 'rtsp')).toBe('mjpeg');
+    expect(inferSourceType('https://cam.local/snapshot.jpg', 'rtsp')).toBe('mjpeg');
+    expect(inferSourceType('http://cam.local/stream', 'rtsp')).toBe('mjpeg');
+    expect(inferSourceType('http://cam.local/control', 'rtsp')).toBe('http');
+  });
+
+  it('keeps RTSP as RTSP', () => {
+    expect(inferSourceType('rtsp://cam.local/h264', 'rtsp')).toBe('rtsp');
+    expect(inferSourceType('rtsps://cam.local/h264', 'rtsp')).toBe('rtsp');
   });
 });

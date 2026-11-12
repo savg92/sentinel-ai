@@ -233,6 +233,9 @@ model FaceRecognition {
   embedding    Unsupported("vector(512)")?
   similarity   Float?
   snapshotPath String?  @map("snapshot_path") @db.VarChar(500)
+  /// Cropped face photo shown in the review queue; the operator can promote it
+  /// into a named profile without hunting for the person in the full frame.
+  cropPath     String?  @map("crop_path") @db.VarChar(500)
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@map("face_recognitions")

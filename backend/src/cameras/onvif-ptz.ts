@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'crypto';
 
-export type PtzAction = 'up' | 'down' | 'left' | 'right' | 'stop' | 'preset';
+export type PtzAction = 'up' | 'down' | 'left' | 'right' | 'zoomIn' | 'zoomOut' | 'stop' | 'preset';
 
 export interface PtzTarget {
   host: string;
@@ -39,11 +39,20 @@ export function moveEnvelope(target: PtzTarget, pan: number, tilt: number, speed
     + `</ContinuousMove>`);
 }
 
+export function zoomEnvelope(target: PtzTarget, zoom: number, speed = 0.5): string {
+  const security = target.username ? wsseHeader(target.username, target.password ?? '') : '';
+  const profile = target.profileToken ?? PROFILE;
+  return envelope(security, `<ContinuousMove xmlns="http://www.onvif.org/ver20/ptz/wsdl">`
+    + `<ProfileToken>${profile}</ProfileToken>`
+    + `<Velocity><Zoom x="${zoom * speed}" xmlns="http://www.onvif.org/ver10/schema"/></Velocity>`
+    + `</ContinuousMove>`);
+}
+
 export function stopEnvelope(target: PtzTarget): string {
   const security = target.username ? wsseHeader(target.username, target.password ?? '') : '';
   const profile = target.profileToken ?? PROFILE;
   return envelope(security, `<Stop xmlns="http://www.onvif.org/ver20/ptz/wsdl">`
-    + `<ProfileToken>${profile}</ProfileToken><PanTilt>true</PanTilt><Zoom>false</Zoom></Stop>`);
+    + `<ProfileToken>${profile}</ProfileToken><PanTilt>true</PanTilt><Zoom>true</Zoom></Stop>`);
 }
 
 export function presetEnvelope(target: PtzTarget, preset: string): string {
@@ -53,7 +62,7 @@ export function presetEnvelope(target: PtzTarget, preset: string): string {
     + `<ProfileToken>${profile}</ProfileToken><PresetToken>${preset}</PresetToken></GotoPreset>`);
 }
 
-const VECTORS: Record<Exclude<PtzAction, 'stop' | 'preset'>, [number, number]> = {
+const VECTORS: Record<Exclude<PtzAction, 'stop' | 'preset' | 'zoomIn' | 'zoomOut'>, [number, number]> = {
   up: [0, 1],
   down: [0, -1],
   left: [-1, 0],
@@ -69,11 +78,11 @@ export interface OnvifDevice {
   password?: string;
 }
 
-function deviceUrl(d: OnvifDevice): string {
+export function deviceUrl(d: OnvifDevice): string {
   return `http://${d.host}:${d.port ?? 80}${d.path ?? '/onvif/device_service'}`;
 }
 
-async function soap(url: string, username: string | undefined, password: string | undefined, action: string, body: string): Promise<string> {
+export async function soap(url: string, username: string | undefined, password: string | undefined, action: string, body: string): Promise<string> {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), 8000);
   try {
@@ -91,12 +100,12 @@ async function soap(url: string, username: string | undefined, password: string 
 }
 
 /** First match of <prefix:Tag>…</> tolerating any namespace prefix. */
-function tag(xml: string, tag: string): string | null {
+export function tag(xml: string, tag: string): string | null {
   const m = xml.match(new RegExp(`[\\w-]+:${tag}>([^<]+)<\\/[\\w-]+:${tag}>`));
   return m ? m[1].trim() : null;
 }
 
-function allTags(xml: string, tag: string): string[] {
+export function allTags(xml: string, tag: string): string[] {
   const out: string[] = [];
   const re = new RegExp(`[\\w-]+:${tag}>([^<]+)<\\/[\\w-]+:${tag}>`, 'g');
   let m: RegExpExecArray | null;
@@ -111,16 +120,20 @@ function allTags(xml: string, tag: string): string[] {
  * at http://<ip>:8080/onvif/device_service. Throws a plain Error when the
  * device does not answer or speaks no ONVIF.
  */
-export async function discoverStreamUri(device: OnvifDevice): Promise<{ rtspUrl: string; profileToken: string }> {
+/** Media-service XAddr (falls back to the device URL for lightweight ONVIF
+ * servers such as IP Webcam, which answer every service on one path). */
+export async function mediaEndpoint(device: OnvifDevice): Promise<string> {
   if (!device.host) throw new Error('onvif host required');
   const base = deviceUrl(device);
   const caps = await soap(base, device.username, device.password,
     'http://www.onvif.org/ver10/device/wsdl/GetCapabilities',
     `<GetCapabilities xmlns="http://www.onvif.org/ver10/device/wsdl"><Category>All</Category></GetCapabilities>`);
-  // Media XAddr lives inside its own block; fall back to the device URL
-  // (lightweight servers like IP Webcam answer every service on one path).
   const mediaBlock = caps.match(/[\w-]+:Media>[\s\S]*?<\/[\w-]+:Media>/)?.[0] ?? '';
-  const mediaUrl = tag(mediaBlock, 'XAddr') ?? allTags(caps, 'XAddr')[0] ?? base;
+  return tag(mediaBlock, 'XAddr') ?? allTags(caps, 'XAddr')[0] ?? base;
+}
+
+export async function discoverStreamUri(device: OnvifDevice): Promise<{ rtspUrl: string; profileToken: string }> {
+  const mediaUrl = await mediaEndpoint(device);
   const profiles = await soap(mediaUrl, device.username, device.password,
     'http://www.onvif.org/ver10/media/wsdl/GetProfiles',
     `<GetProfiles xmlns="http://www.onvif.org/ver10/media/wsdl"/>`);
@@ -143,6 +156,8 @@ export async function ptzRequest(target: PtzTarget, action: PtzAction, preset?: 
   const body =
     action === 'stop' ? stopEnvelope(target)
     : action === 'preset' ? presetEnvelope(target, preset ?? '1')
+    : action === 'zoomIn' ? zoomEnvelope(target, 1, speed ?? 0.5)
+    : action === 'zoomOut' ? zoomEnvelope(target, -1, speed ?? 0.5)
     : moveEnvelope(target, ...VECTORS[action], speed ?? 0.5);
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), 8000);

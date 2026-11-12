@@ -103,10 +103,11 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
     const frigateIds = victims.map((e) => e.frigateEventId);
     const recs = await prisma.faceRecognition.findMany({
       where: { OR: [{ eventId: { in: ids } }, { eventId: { in: frigateIds } }] },
-      select: { id: true, snapshotPath: true },
+      select: { id: true, snapshotPath: true, cropPath: true },
     });
     for (const r of recs) {
       if (r.snapshotPath) await unlink(r.snapshotPath).catch(() => null);
+      if (r.cropPath) await unlink(r.cropPath).catch(() => null);
     }
     const snapshots = recs.length;
     await prisma.faceRecognition.deleteMany({ where: { OR: [{ eventId: { in: ids } }, { eventId: { in: frigateIds } }] } });

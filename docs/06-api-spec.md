@@ -45,11 +45,15 @@ Enforced by the global `TenantGuard` (see ADR-009). Every site-scoped request ca
 | `POST` | `/cameras/:id/provision` | Re-run provisioning for an existing row (manual reconnect after a phone returns or a deferred add): same gates as `POST /cameras`, `provisioning: {ok, reason}` returned. Can take minutes — it restarts Frigate and waits for frames | Yes |
 | `DELETE` | `/cameras/:id` | Remove a camera and its dependent Sentinel rows (bookmarks, notification log, detection events — NO ACTION FKs, deleted first in order); deprovisions the managed Frigate block by default (never touches Frigate recordings) | Yes |
 | `GET` | `/cameras/:id/stream` | Live-view descriptor (MJPEG proxied through the backend, no direct camera/broker access needed) | Yes |
-| `GET` | `/cameras/:id/mjpeg` | Live MJPEG multipart stream: Frigate `latest.jpg` snapshots polled every 150ms with unchanged frames suppressed; camera/site authorization happens once at stream start (no per-frame DB work). Authenticates with a short-lived `?t=` view token (browser `<img>` tags cannot send `Authorization` headers), 400 otherwise | Yes |
+| `GET` | `/cameras/:id/mjpeg` | Live MJPEG multipart stream: recorder snapshots polled every 150ms with unchanged frames suppressed; duplicate viewers share one upstream fetch per 100ms window; camera/site authorization happens once at stream start (no per-frame DB work). Authenticates with a short-lived `?t=` view token (browser `<img>` tags cannot send `Authorization` headers), 400 otherwise | Yes |
 | `GET` | `/cameras/:id/mjpeg-token` | Mint a 10-minute camera+site-bound view token for the live player (membership-checked) | Yes |
-| `GET` | `/cameras/:id/recordings` | Proxy/link to Frigate-managed recordings for a given time range (`from`, `to`) — playback (FR-API-04) | Yes |
+| `GET` | `/cameras/:id/recordings` | Segments the recorder actually recorded for a time range (`from`, `to`; ISO or epoch), normalized to `{start,end,duration,recordingId?}` plus `provider` — playback (FR-API-04). LightNVR rows carry `recordingId` for whole-file MP4 playback | Yes |
+| `GET` | `/cameras/:id/playback-token` | Mint a 2-hour camera+site-bound read token for playback/clip/audio (a playback session outlives the 10-minute live token) | Yes |
+| `GET` | `/cameras/:id/vod/*` | Playback proxy. Frigate: HLS (`<frigate_key>/start/<s>/end/<e>/master.m3u8`) with rewritten playlist URIs. LightNVR: `recording/<id>` streamed as MP4 with byte ranges. Both stay token-gated | Token |
+| `GET` | `/cameras/:id/clip` | On-demand MP4 export of `start`–`end` (max 6h) streamed from the recorder — evidence download | Token |
+| `GET` | `/cameras/:id/audio` | Opt-in live audio relay: backend encodes the camera's audio track to streamable MP3 via ffmpeg; 503 when the camera has no audio track | Token |
 | `GET` | `/cameras/:id/storage-estimate` | Estimated storage usage/runway based on resolution, bitrate, and `retention_days` (FR-STORE-01) | Yes |
-| `POST` | `/cameras/:id/ptz` | Drive a PTZ-capable ONVIF camera (`action`: up/down/left/right/stop/preset) — 400 without ONVIF control-plane details | Yes |
+| `POST` | `/cameras/:id/ptz` | Drive a PTZ-capable ONVIF camera (`action`: up/down/left/right/zoomIn/zoomOut/stop/preset) — 400 without ONVIF control-plane details | Yes |
 
 *Tenant scoping (enforced): all §1.2 routes require `X-Site-ID` membership; camera rows resolve only within the header's site (`403 site_forbidden` otherwise).*
 
@@ -108,7 +112,9 @@ Enforced by the global `TenantGuard` (see ADR-009). Every site-scoped request ca
 | `DELETE` | `/faces/profiles/:id` | Remove a profile and its enrolled embeddings | Yes |
 | `POST` | `/faces/profiles/:id/enroll` | Upload sample image to compute and store a new `pgvector` enrollment embedding | Yes |
 | `GET` | `/faces/profiles/:id/history` | Visitor history: first seen, last seen, visit count, recent recognitions (PRD US-05a, FR-FRS-06) | Yes |
-| `GET` | `/faces/unassigned` | List unassigned `face_recognitions` (snapshot + similarity) awaiting review (PRD US-05) | Yes |
+| `GET` | `/faces/unassigned` | List unassigned `face_recognitions` awaiting review (similarity + `hasPhoto`; server file paths never leave the API) (PRD US-05) | Yes |
+| `GET` | `/faces/recognitions/:id/photo` | JPEG face crop for a recognition (falls back to the full snapshot for older rows) | Yes |
+| `POST` | `/faces/recognitions/:id/promote` | Create a profile from a recognition's face photo, enroll it, and assign the recognition in one step (`name`, `role`) | Yes |
 | `POST` | `/faces/recognitions/:id/assign` | Assign an unassigned recognition to a profile (`profile_id`) | Yes |
 | `POST` | `/faces/recognitions/:id/reject` | Reject/discard an unassigned recognition | Yes |
 

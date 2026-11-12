@@ -31,6 +31,7 @@ The full chain from MQTT receipt to threat score must complete in **< 200ms** (S
 4. **Facial Identity Extraction**:
    - Snapshot crop is sent to the active `IFaceProvider`.
    - Vector embedding (e.g. 512-d float array) is computed, gated by `qualityScore` — low-quality crops (poor angle, motion blur, insufficient resolution) are excluded from matching to avoid false identifications.
+   - The provider also returns a padded JPEG of the detected face. The backend stores it beside the recognition (`face_recognitions.crop_path`) so the review queue shows *who* was seen and can promote that exact photo into a named profile in one step (no re-crop, no hunting in the full frame).
    - Cosine similarity search against registered faces in `pgvector` (HNSW index).
    - A positive match updates that identity's visitor history (first seen, last seen, visit count).
 5. **Rule Engine Evaluation**:

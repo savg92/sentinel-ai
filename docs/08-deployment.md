@@ -209,6 +209,49 @@ secrets:
 
 ---
 
+## 2.1 Choosing the recorder (Frigate or LightNVR)
+
+Sentinel is an event/AI layer on top of a recorder. Exactly one recorder runs
+at a time; the backend talks to it through `backend/src/nvr/` and selects the
+driver from `NVR_PROVIDER`.
+
+```dotenv
+# .env — keep both lines in sync, then `docker compose up -d`
+COMPOSE_PROFILES=frigate   # frigate | lightnvr
+NVR_PROVIDER=frigate       # frigate | lightnvr
+```
+
+| | Frigate (default) | LightNVR |
+| :--- | :--- | :--- |
+| Container | `frigate` profile, pinned image digest | `lightnvr` profile, `ghcr.io/opensensor/lightnvr` |
+| Camera provisioning | Managed section of `config/frigate.yml` + restart | REST camera CRUD, no restart |
+| Live view | `/api/<camera>/latest.jpg` | `/go2rtc/api/frame.jpeg?src=<camera>` |
+| Playback | HLS ranges under `/vod` | whole MP4 recordings (`recordingId` rows) |
+| Events | `frigate/events` | `lightnvr/detections/<stream>` (legacy JSON) |
+| Web UI | not published | not published |
+
+LightNVR notes:
+
+- Its `lightnvr.ini` cannot expand environment variables. The
+  `docker-entrypoint.sh` → `scripts/lightnvr-entrypoint.sh` wrapper rewrites the
+  Sentinel-owned keys (web auth, MQTT, retention) on every boot; everything else
+  stays editable from the LightNVR UI. State lives in the `lightnvr_config`,
+  `lightnvr_database`, `lightnvr_recordings` and `lightnvr_models` volumes.
+- LightNVR reuses the existing `frigate` MQTT account (the ACL grants it
+  `lightnvr/#` write), so `FRIGATE_MQTT_PASSWORD` must stay exported for
+  compose even when only the LightNVR profile runs.
+- Set `LIGHTNVR_PASSWORD` before the first boot. LightNVR only reads it when it
+  creates the admin account; changing it later requires the LightNVR UI.
+- LightNVR publishes detections only when its own detection source is
+  configured (API detector or ONVIF events). Sentinel ingests the payload and
+  maps `person`/`car`/`vehicle`/`dog`/`cat` to its durable classes; `motion`
+  and other labels stay ephemeral.
+- LightNVR has no arbitrary-range export endpoint. "Download here" therefore
+  returns the whole recording segment that covers the requested time; playback
+  behaves the same way.
+
+---
+
 ## 3. Secrets & Environment Configuration
 
 Per `07-security.md` §3, no credential is ever hardcoded in the compose file or committed to source control. All secrets are generated at first setup and referenced via `_FILE`-suffixed environment variables that the backend reads at startup, consistent with the Docker Secrets pattern already used for `db_password`.
@@ -233,7 +276,7 @@ The supported topology is one host running the full Compose stack: every service
 
 ### 3.2 MQTT credentials and ACLs
 
-The broker enforces `config/mosquitto/acl.conf`: anonymous access off, the `sentinel` service account holds `sentinel/#` plus `frigate/#` read, and each per-site edge credential (broker username equals the site id) is confined by pattern to `sentinel/<site-id>/#`. Backend publishers resolve the owning site server-side and publish on its namespace (`06-api-spec.md` §3).
+The broker enforces `config/mosquitto/acl.conf`: anonymous access off, the `sentinel` service account holds `sentinel/#` plus `frigate/#` and `lightnvr/#` read, and each per-site edge credential (broker username equals the site id) is confined by pattern to `sentinel/<site-id>/#`. The `frigate` account writes `frigate/#` and (when the LightNVR profile is active) `lightnvr/#`. Backend publishers resolve the owning site server-side and publish on its namespace (`06-api-spec.md` §3).
 
 ---
 

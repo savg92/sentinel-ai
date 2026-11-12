@@ -56,3 +56,19 @@ export function useRejectFace() {
     onSuccess: () => qc.invalidateQueries({ queryKey: qk.faceQueue }),
   });
 }
+
+/** "Add this person": creates the profile from the stored face crop and enrolls it. */
+export function usePromoteFace() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, name, role }: { id: string; name: string; role: string }) =>
+      apiJson<FaceProfile>(`/faces/recognitions/${id}/promote`, {
+        method: 'POST',
+        body: JSON.stringify({ name, role }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.faceQueue });
+      qc.invalidateQueries({ queryKey: qk.faces });
+    },
+  });
+}

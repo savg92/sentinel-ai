@@ -23,6 +23,54 @@ go2rtc:
 
 detect:
   enabled: true
+  # Frigate defaults to 5fps; stated explicitly so it survives config edits.
+  fps: 5
+  stationary:
+    # Detection on already-stationary objects is the biggest avoidable CPU
+    # cost. 100 frames ≈ 20s at 5fps; moving objects still detect immediately.
+    interval: 100
+    threshold: 50
+
+# Sentinel's durable classes only. Tracking more labels costs detector time
+# and produces events the ingest layer drops anyway.
+objects:
+  track:
+    - person
+    - car
+    - dog
+    - cat
+
+review:
+  alerts:
+    labels: [person, car]
+  detections:
+    labels: [person, car, dog, cat]
+
+# Keep alert/detection clips as long as continuous footage; Frigate stores
+# both, so a shorter event retention only saves the event-clip copy.
+record:
+  alerts:
+    retain:
+      days: 30
+  detections:
+    retain:
+      days: 30
+
+# Sentinel watches through snapshot proxies; none of these UI/feature
+# pipelines add value here and each one costs CPU, RAM or disk.
+birdseye:
+  enabled: false
+semantic_search:
+  enabled: false
+face_recognition:
+  enabled: false
+lpr:
+  enabled: false
+audio:
+  enabled: false
+
+logger:
+  default: warning
 
 cameras:
   # --- sentinel-managed-begin ---
@@ -30,39 +78,50 @@ cameras:
   # ONLY this section (add/edit/delete from the dashboard) and restarts
   # Frigate via its API. Hand-maintained blocks below are never touched.
 
+  00000000_a52:
+    ffmpeg:
+      input_args: -rtsp_transport tcp -avoid_negative_ts make_zero -fflags 
+        +genpts+igndts+discardcorrupt -timeout 60000000 
+        -use_wallclock_as_timestamps 1
+      inputs:
+        - path: rtsp://admin:test1234@192.168.1.43:8080/h264_ulaw.sdp
+          roles:
+            - record
+            - detect
+    detect:
+      width: 1280
+      height: 720
+    record:
+      enabled: true
+      continuous:
+        days: 90
+
+    onvif:
+      host: 192.168.1.43
+      port: 8080
+      user: admin
+      password: test1234
   a52_2:
     ffmpeg:
-      input_args: -rtsp_transport tcp -avoid_negative_ts make_zero -fflags
-        +genpts+igndts+discardcorrupt -timeout 60000000 -use_wallclock_as_timestamps
-        1
-      inputs:
-        - path: rtsp://admin:test1234@192.168.1.42:8080/h264_ulaw.sdp
-          roles:
-            - detect
-            - record
-    detect:
-      width: 640
-      height: 480
-      fps: 10
-
-  a52:
-    ffmpeg:
-      input_args: -avoid_negative_ts make_zero -fflags +genpts+discardcorrupt -timeout
-        5000000 -use_wallclock_as_timestamps 1
+      input_args: -avoid_negative_ts make_zero -fflags +genpts+discardcorrupt 
+        -timeout 5000000 -use_wallclock_as_timestamps 1
       inputs:
         - path: http://admin:test1234@192.168.1.42:8080/video
           roles:
             - detect
             - record
     detect:
-      width: 640
-      height: 480
-      fps: 10
+      width: 1280
+      height: 720
+    record:
+      enabled: true
+      continuous:
+        days: 90
 
-  j7:
+  j7_2:
     ffmpeg:
-      input_args: -avoid_negative_ts make_zero -fflags +genpts+discardcorrupt -timeout
-        5000000 -use_wallclock_as_timestamps 1
+      input_args: -avoid_negative_ts make_zero -fflags +genpts+discardcorrupt 
+        -timeout 5000000 -use_wallclock_as_timestamps 1
       inputs:
         - path: http://admin:test12345@192.168.1.67:8080/video
           roles:
@@ -71,7 +130,27 @@ cameras:
     detect:
       width: 1280
       height: 720
-      fps: 10
+    record:
+      enabled: true
+      continuous:
+        days: 90
+
+  j7:
+    ffmpeg:
+      input_args: -avoid_negative_ts make_zero -fflags +genpts+discardcorrupt 
+        -timeout 5000000 -use_wallclock_as_timestamps 1
+      inputs:
+        - path: http://admin:test12345@192.168.1.67:8080/video
+          roles:
+            - detect
+            - record
+    detect:
+      width: 1280
+      height: 720
+    record:
+      enabled: true
+      continuous:
+        days: 90
   # --- sentinel-managed-end ---
   # "phone" display name, levam cr 27 site (Sentinel frigate_id 38d99320_phone).
   # IP Webcam on Android, HTTP/RTSP both on port 8080.
@@ -102,7 +181,8 @@ cameras:
     ffmpeg:
       # Frigate defaults inject -rtsp_transport (invalid for HTTP inputs),
       # so restate the global input_args minus that flag.
-      input_args: -avoid_negative_ts make_zero -fflags +genpts+discardcorrupt -timeout 5000000 -use_wallclock_as_timestamps 1
+      input_args: -avoid_negative_ts make_zero -fflags +genpts+discardcorrupt 
+        -timeout 5000000 -use_wallclock_as_timestamps 1
       inputs:
         - path: http://admin:test1234@192.168.1.42:8080/video
           roles: [detect, record]
@@ -114,7 +194,8 @@ cameras:
   # MJPEG for the same reasons — see the WHY MJPEG note above.
   phone_a52:
     ffmpeg:
-      input_args: -avoid_negative_ts make_zero -fflags +genpts+discardcorrupt -timeout 5000000 -use_wallclock_as_timestamps 1
+      input_args: -avoid_negative_ts make_zero -fflags +genpts+discardcorrupt 
+        -timeout 5000000 -use_wallclock_as_timestamps 1
       inputs:
         - path: http://admin:test1234@192.168.1.42:8080/video
           roles: [detect, record]
@@ -123,3 +204,13 @@ cameras:
       height: 480
       fps: 10
 version: 0.18-0
+classification:
+  custom:
+    f:
+      enabled: true
+      name: f
+      threshold: 0.8
+      object_config:
+        objects:
+          - person
+        classification_type: attribute

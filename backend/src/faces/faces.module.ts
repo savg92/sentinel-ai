@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Injectable, Logger, Module, Param, Post, Put, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Injectable, Logger, Module, NotFoundException, Param, Post, Put, Res, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
+import type { Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { UseInterceptors, UploadedFile, Inject, Optional } from '@nestjs/common';
 import { IsOptional, IsString } from 'class-validator';
@@ -36,12 +37,15 @@ interface ExtractedFace {
   confidence: number;
   embedding: number[];
   qualityScore: number;
+  /** Base64 JPEG crop of just the face (ai-service adds it; optional for other providers). */
+  thumbnail?: string;
 }
 
 const MIN_QUALITY = Number(process.env.FACE_MIN_QUALITY ?? 0.15);
 // Default from ai-service/benchmarks/faces.py (best 0.76, conservative toward precision).
 const MATCH_THRESHOLD = Number(process.env.FACE_MATCH_THRESHOLD ?? 0.8);
 const SNAPSHOT_DIR = process.env.SNAPSHOT_DIR ?? '/data/snapshots';
+const CROP_DIR = path.join(SNAPSHOT_DIR, 'faces');
 
 @Injectable()
 export class FacesService {
@@ -118,6 +122,22 @@ export class FacesService {
     return dest;
   }
 
+  /** Persist the AI service's face crop. Null when the provider didn't send one. */
+  private async saveCrop(thumbnail?: string): Promise<string | null> {
+    if (!thumbnail) return null;
+    try {
+      const image = Buffer.from(thumbnail, 'base64');
+      if (image.length === 0) return null;
+      await mkdir(CROP_DIR, { recursive: true });
+      const dest = path.join(CROP_DIR, `${Date.now()}-${randomUUID()}.jpg`);
+      await writeFile(dest, image);
+      return dest;
+    } catch (err) {
+      this.log.warn(`face crop not saved: ${(err as Error).message}`);
+      return null;
+    }
+  }
+
   private vecLiteral(embedding: number[]): string {
     return `[${embedding.join(',')}]`;
   }
@@ -188,7 +208,14 @@ export class FacesService {
     return { profileId, snapshotPath, qualityScore: best.qualityScore };
   }
 
-  async unassigned(siteId?: string) {
+  /** Client-safe row: never leak server file paths, expose whether a photo exists. */
+  private publicRow<T extends { snapshotPath?: string | null; cropPath?: string | null }>(row: T) {
+    const { snapshotPath, cropPath, ...rest } = row;
+    return { ...rest, hasPhoto: !!(cropPath ?? snapshotPath) };
+  }
+
+  /** Raw queue rows (internal: reindex needs the file paths). */
+  private async unassignedRows(siteId?: string) {
     const prisma = this.requireDb();
     if (!siteId) return prisma.faceRecognition.findMany({ where: { profileId: null }, orderBy: { createdAt: 'desc' }, take: 100 });
     const cams = await prisma.camera.findMany({ where: { siteId }, select: { id: true } });
@@ -201,6 +228,124 @@ export class FacesService {
     }
     const rows = await prisma.faceRecognition.findMany({ where: { profileId: null }, orderBy: { createdAt: 'desc' }, take: 200 });
     return rows.filter((r) => eventKeys.has(r.eventId));
+  }
+
+  async unassigned(siteId?: string) {
+    return (await this.unassignedRows(siteId)).map((r) => this.publicRow(r));
+  }
+
+  /** Site that owns a recognition, resolved through its event → camera. */
+  private async eventSite(eventId: string): Promise<string | null> {
+    if (!this.prisma || !isUuid(eventId)) return null;
+    const evt = await this.prisma.persistedEvent.findFirst({
+      where: { OR: [{ id: eventId }, { frigateEventId: eventId }] },
+      select: { cameraId: true },
+    });
+    if (!evt) return null;
+    const cam = await this.prisma.camera.findUnique({ where: { id: evt.cameraId }, select: { siteId: true } });
+    return cam?.siteId ?? null;
+  }
+
+  private async assertRecognitionSite(eventId: string, siteId?: string): Promise<void> {
+    if (!siteId) return;
+    const owner = await this.eventSite(eventId);
+    if (owner && owner !== siteId) siteForbidden();
+  }
+
+  private async recognitionImage(rec: { cropPath: string | null; snapshotPath: string | null }): Promise<Buffer> {
+    const file = rec.cropPath ?? rec.snapshotPath;
+    if (!file) throw new NotFoundException('no photo stored for this recognition');
+    try {
+      return await readFile(file);
+    } catch {
+      throw new NotFoundException('photo file is no longer available');
+    }
+  }
+
+  /** Face crop for the review queue / event detail (JWT-guarded; the UI turns it into a blob URL). */
+  async photo(recognitionId: string, siteId?: string): Promise<{ data: Buffer; contentType: string }> {
+    const prisma = this.requireDb();
+    if (!isUuid(recognitionId)) throw new NotFoundException('recognition not found');
+    const rec = await prisma.faceRecognition.findUnique({ where: { id: recognitionId } });
+    if (!rec) throw new NotFoundException('recognition not found');
+    await this.assertRecognitionSite(rec.eventId, siteId);
+    return { data: await this.recognitionImage(rec), contentType: 'image/jpeg' };
+  }
+
+  /** "Add this person": create the profile from the stored face crop and enroll it in one step. */
+  async promote(recognitionId: string, dto: { name?: string; role?: string }, siteId?: string) {
+    const prisma = this.requireDb();
+    if (!isUuid(recognitionId)) throw new NotFoundException('recognition not found');
+    const rec = await prisma.faceRecognition.findUnique({ where: { id: recognitionId } });
+    if (!rec) throw new NotFoundException('recognition not found');
+    await this.assertRecognitionSite(rec.eventId, siteId);
+    if (rec.profileId) throw new BadRequestException('recognition is already assigned to a profile');
+    const name = (dto.name ?? '').trim();
+    if (!name) throw new BadRequestException('name is required');
+    const role = dto.role ?? 'visitor';
+    if (!FACE_ROLES.includes(role as (typeof FACE_ROLES)[number])) throw new BadRequestException(`unknown role: ${role}`);
+    // Enroll from the full snapshot when it exists (Haar detection is more
+    // reliable on a whole frame than on a tight crop); fall back to the crop.
+    let image: Buffer;
+    try {
+      image = rec.snapshotPath ? await readFile(rec.snapshotPath) : await this.recognitionImage(rec);
+    } catch {
+      image = await this.recognitionImage(rec);
+    }
+    const owner = siteId ?? (await this.eventSite(rec.eventId));
+    const profile = await prisma.faceProfile.create({
+      data: { name, role, identityTier: identityTierFor(role), siteId: owner ?? null },
+    });
+    try {
+      await this.enroll(profile.id, image);
+    } catch (err) {
+      await prisma.faceProfile.delete({ where: { id: profile.id } }).catch(() => null);
+      throw err;
+    }
+    const row = await prisma.faceRecognition.update({ where: { id: recognitionId }, data: { profileId: profile.id } }).catch(() => null);
+    await this.updateVisitorHistory(profile.id);
+    if (row) await this.events?.applyIdentityTier(row.eventId, profile.identityTier).catch(() => null);
+    if (row) void this.emitRecognition({ id: row.id, eventId: row.eventId, profileId: profile.id, similarity: row.similarity, status: 'assigned' });
+    return profile;
+  }
+
+  /**
+   * Auto-recognition for a freshly ingested event. `loadSnapshot` lets the
+   * caller supply the image (LightNVR event snapshots); without it the Frigate
+   * event endpoint is used. Retried briefly — MQTT can beat the image write.
+   * Best-effort by design: a camera without a usable face must never fail
+   * event ingestion.
+   */
+  async recognizeFromNvr(eventUuid: string, eventId: string, loadSnapshot?: () => Promise<Buffer>): Promise<void> {
+    if (!this.prisma || process.env.FACE_AUTO_RECOGNIZE === '0') return;
+    const existing = await this.prisma.faceRecognition.findFirst({ where: { eventId: eventUuid }, select: { id: true } });
+    if (existing) return;
+    const load = loadSnapshot ?? (() => this.frigateSnapshot(eventId));
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        const image = await load();
+        if (image.length > 0) {
+          await this.recognize(eventUuid, image);
+          return;
+        }
+      } catch (err) {
+        this.log.debug(`auto-recognition snapshot retry ${attempt + 1}: ${(err as Error).message}`);
+      }
+      await new Promise((r) => setTimeout(r, 800));
+    }
+    this.log.debug(`auto-recognition skipped for ${eventId}: no snapshot`);
+  }
+
+  private async frigateSnapshot(frigateEventId: string): Promise<Buffer> {
+    const base = process.env.FRIGATE_URL ?? 'http://frigate:5000';
+    const res = await fetch(`${base}/api/events/${encodeURIComponent(frigateEventId)}/snapshot.jpg`);
+    if (!res.ok) throw new Error(`frigate snapshot ${res.status}`);
+    return Buffer.from(await res.arrayBuffer());
+  }
+
+  /** Backwards-compatible name used by the Frigate ingest path. */
+  async recognizeFromFrigate(eventUuid: string, frigateEventId: string): Promise<void> {
+    return this.recognizeFromNvr(eventUuid, frigateEventId);
   }
 
   /** pgvector HNSW cosine match shared by live recognition and site reindex. */
@@ -226,13 +371,14 @@ export class FacesService {
     const best = faces.sort((a, b) => b.qualityScore - a.qualityScore)[0];
     if (!best) throw new UnprocessableEntityException('no face detected in snapshot');
     const snapshotPath = await this.saveSnapshot(image);
+    const cropPath = await this.saveCrop(best.thumbnail);
     const eid = eventId ?? randomUUID();
 
     const match = await this.matchBest(best.embedding);
 
     if (match && match.similarity >= MATCH_THRESHOLD) {
       const row = await prisma.faceRecognition.create({
-        data: { eventId: eid, profileId: match.profile_id, similarity: match.similarity, snapshotPath },
+        data: { eventId: eid, profileId: match.profile_id, similarity: match.similarity, snapshotPath, cropPath },
       });
       const profile = await prisma.faceProfile.findUnique({ where: { id: match.profile_id } });
       await this.updateVisitorHistory(match.profile_id);
@@ -241,7 +387,7 @@ export class FacesService {
       return { status: 'assigned', recognitionId: row.id, profileId: match.profile_id, similarity: match.similarity };
     }
     const row = await prisma.faceRecognition.create({
-      data: { eventId: eid, profileId: null, similarity: match?.similarity ?? null, snapshotPath },
+      data: { eventId: eid, profileId: null, similarity: match?.similarity ?? null, snapshotPath, cropPath },
     });
     void this.emitRecognition({ id: row.id, eventId: eid, profileId: null, similarity: match?.similarity ?? null, status: 'unassigned' });
     return { status: 'unassigned', recognitionId: row.id, profileId: null, similarity: match?.similarity ?? null };
@@ -255,7 +401,7 @@ export class FacesService {
 
   private async reindexSiteInner(siteId: string): Promise<{ siteId: string; examined: number; assigned: number }> {
     const prisma = this.requireDb();
-    const queue = await this.unassigned(siteId);
+    const queue = await this.unassignedRows(siteId);
     let assigned = 0;
     for (const rec of queue) {
       if (!rec.snapshotPath) continue;
@@ -304,6 +450,7 @@ export class FacesService {
     const prisma = this.requireDb();
     const row = await prisma.faceRecognition.findUnique({ where: { id: recognitionId } });
     if (row?.snapshotPath) await unlink(row.snapshotPath).catch(() => null);
+    if (row?.cropPath) await unlink(row.cropPath).catch(() => null);
     await prisma.faceRecognition.delete({ where: { id: recognitionId } }).catch(() => null);
     return { id: recognitionId, deleted: true };
   }
@@ -316,7 +463,7 @@ export class FacesService {
     const profile = await prisma.faceProfile.findUnique({ where: { id: profileId } });
     if (!profile) return null;
     const recent = await prisma.faceRecognition.findMany({ where: { profileId }, orderBy: { createdAt: 'desc' }, take: 50 });
-    return { ...profile, recent };
+    return { ...profile, recent: recent.map((r) => this.publicRow(r)) };
   }
 
   private async updateVisitorHistory(profileId: string): Promise<void> {
@@ -343,6 +490,11 @@ class CreateProfileDto {
 
 class AssignDto {
   @IsString() profileId!: string;
+}
+
+class PromoteDto {
+  @IsString() name!: string;
+  @IsString() @IsOptional() role?: string;
 }
 
 @Controller('faces')
@@ -392,6 +544,22 @@ export class FacesController {
 
   @Get('unassigned') unassigned(@SiteId() siteId: string) {
     return this.faces.unassigned(siteId);
+  }
+
+  @Get('recognitions/:id/photo')
+  async photo(@SiteId() siteId: string, @Param('id') id: string, @Res() res: Response) {
+    const { data, contentType } = await this.faces.photo(id, siteId);
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.send(data);
+  }
+
+  @Post('recognitions/:id/promote')
+  @RequireCapability('faces.manage')
+  async promote(@SiteId() siteId: string, @Param('id') id: string, @Body() dto: PromoteDto) {
+    const profile = await this.faces.promote(id, dto, siteId);
+    this.audit.record('face_profile.promote', 'face_profile', undefined, siteId);
+    return profile;
   }
 
   @Post('recognitions')

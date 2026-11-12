@@ -5,11 +5,65 @@ export interface Camera {
   id: string;
   name: string;
   sourceType: string;
+  /** Frigate camera key (playback VOD paths are keyed by it, not by the Sentinel id). */
+  frigateId?: string;
   inFrigate?: boolean;
   rtspUrl?: string;
   onvifHost?: string | null;
+  onvifPort?: number | null;
+  onvifUser?: string | null;
+  retentionDays?: number | null;
+  width?: number | null;
+  height?: number | null;
+  fps?: number | null;
+  bitrateKbps?: number | null;
   areaIds: string[];
   provisioning?: { ok: boolean; reason: string };
+}
+
+export interface OnvifProfile {
+  token: string;
+  name: string | null;
+  encoding: string | null;
+  width: number | null;
+  height: number | null;
+  fps: number | null;
+  bitrateKbps: number | null;
+  quality: number | null;
+  encoderToken: string | null;
+}
+
+export interface OnvifEncoder {
+  token: string;
+  name: string | null;
+  encoding: string | null;
+  width: number | null;
+  height: number | null;
+  fps: number | null;
+  bitrateKbps: number | null;
+  quality: number | null;
+}
+
+export interface OnvifRange {
+  min: number;
+  max: number;
+}
+
+export interface OnvifResolution {
+  width: number;
+  height: number;
+}
+
+/** Ranges the camera accepts for one encoder (GetVideoEncoderConfigurationOptions). */
+export interface OnvifEncoderOptions {
+  token: string;
+  encoding: string | null;
+  quality: OnvifRange | null;
+  fps: OnvifRange | null;
+  bitrateKbps: OnvifRange | null;
+  govLength: OnvifRange | null;
+  resolutions: OnvifResolution[];
+  h264Profiles: string[];
 }
 
 export interface Zone {

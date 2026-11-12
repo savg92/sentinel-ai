@@ -3,6 +3,8 @@ export const qk = {
   cameras: ['cameras'] as const,
   camera: (id: string) => ['cameras', id] as const,
   cameraZones: (cameraId: string) => ['cameras', cameraId, 'zones'] as const,
+  cameraOnvif: (cameraId: string) => ['cameras', cameraId, 'onvif'] as const,
+  cameraOnvifOptions: (cameraId: string, token: string) => ['cameras', cameraId, 'onvif', 'options', token] as const,
   areas: ['areas'] as const,
   events: ['events'] as const,
   event: (id: string) => ['events', id] as const,

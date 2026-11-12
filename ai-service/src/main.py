@@ -12,8 +12,46 @@ from pydantic import BaseModel
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from behavior import STORE
-from providers import provider_for_profile
+from providers import FaceDetectionResult, provider_for_profile
 from scoring import score_threat
+
+
+def _face_thumbnail(data: bytes, box: tuple[float, float, float, float]) -> str:
+    """Crop the detected face (with padding) and return base64 JPEG.
+
+    The operator needs to see *who* was recognised, not a full camera frame;
+    a crop also keeps the review queue light. Empty string on any failure —
+    a thumbnail is a convenience, never a reason to fail extraction.
+    """
+    try:
+        import base64
+
+        import cv2
+        import numpy as np
+
+        img = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
+        if img is None:
+            return ""
+        h, w = img.shape[:2]
+        x, y, bw, bh = box
+        pad = 0.25
+        x0 = max(0, int((x - bw * pad) * w))
+        y0 = max(0, int((y - bh * pad) * h))
+        x1 = min(w, int((x + bw * (1 + pad)) * w))
+        y1 = min(h, int((y + bh * (1 + pad)) * h))
+        if x1 <= x0 or y1 <= y0:
+            return ""
+        crop = img[y0:y1, x0:x1]
+        # Cap the stored crop: enough detail to recognise, small on disk.
+        scale = min(1.0, 256 / max(crop.shape[:2]))
+        if scale < 1.0:
+            crop = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        ok, jpg = cv2.imencode(".jpg", crop, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
+        if not ok:
+            return ""
+        return base64.b64encode(jpg.tobytes()).decode("ascii")
+    except Exception:  # noqa: BLE001 — never break recognition over a thumbnail
+        return ""
 
 app = FastAPI(title="sentinel-ai-service", version="0.1.0")
 PROFILE = os.getenv("HARDWARE_PROFILE", "development")
@@ -101,7 +139,7 @@ async def faces_extract(image: UploadFile = File(...)) -> dict:
     if not await provider.is_available():
         raise HTTPException(status_code=503, detail=f"face provider '{provider.name}' unavailable on profile '{PROFILE}'")
     data = await image.read()
-    results = await provider.extract_embeddings(data)
+    results: list[FaceDetectionResult] = await provider.extract_embeddings(data)
     return {
         "provider": provider.name,
         "faces": [
@@ -110,6 +148,7 @@ async def faces_extract(image: UploadFile = File(...)) -> dict:
                 "confidence": r.confidence,
                 "embedding": r.embedding,
                 "qualityScore": r.quality_score,
+                "thumbnail": _face_thumbnail(data, r.bounding_box),
             }
             for r in results
         ],

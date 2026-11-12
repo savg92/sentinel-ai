@@ -1,0 +1,9 @@
+# TEMPORARY local-only override: publishes Frigate's own web UI on
+# http://localhost:5000 so it can be evaluated side-by-side with the Sentinel
+# dashboard. Not part of the supported topology (ADR-001 / 08-deployment.md §2
+# deliberately keep 5000 unpublished). Bind to 127.0.0.1 so it is never
+# reachable from the LAN, and never forward this port to the WAN.
+services:
+  frigate:
+    ports:
+      - "127.0.0.1:5000:5000"
