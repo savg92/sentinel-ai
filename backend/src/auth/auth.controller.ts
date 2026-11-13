@@ -36,18 +36,23 @@ function cookieSecure(): boolean {
   return process.env.AUTH_COOKIE_SECURE === 'true';
 }
 
+// The SPA reaches the API at /sentinel-api/auth/* while Traefik exposes the
+// same API at /api/v1/auth/*; only `Path=/` matches both, so the refresh
+// cookie survives whichever prefix the client used.
+const REFRESH_COOKIE_PATH = '/';
+
 function setRefreshCookie(res: Response, token: string): void {
   res.cookie(REFRESH_COOKIE, token, {
     httpOnly: true,
     sameSite: 'strict',
     secure: cookieSecure(),
     maxAge: 7 * 24 * 3600 * 1000,
-    path: '/api/v1/auth',
+    path: REFRESH_COOKIE_PATH,
   });
 }
 
 function clearRefreshCookie(res: Response): void {
-  res.clearCookie(REFRESH_COOKIE, { httpOnly: true, sameSite: 'strict', secure: cookieSecure(), path: '/api/v1/auth' });
+  res.clearCookie(REFRESH_COOKIE, { httpOnly: true, sameSite: 'strict', secure: cookieSecure(), path: REFRESH_COOKIE_PATH });
 }
 
 @Controller('auth')
@@ -82,6 +87,31 @@ export class AuthController {
       this.audit.record('login.failure', 'user', undefined);
       throw new UnauthorizedException('invalid credentials');
     }
+  }
+
+  /**
+   * Single sign-on: the browser already authenticated with Frigate on this
+   * origin, so exchange that session for a Sentinel token instead of asking
+   * for a second password. MFA still applies to the mapped Sentinel user.
+   */
+  @Public()
+  @Post('frigate')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  async frigateLogin(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const profile = await this.auth.frigateProfile(req.headers.cookie ?? '');
+    if (!profile) throw new UnauthorizedException('no frigate session');
+
+    const user = await this.auth.ensureFrigateUser(profile.username, profile.role);
+    this.audit.record('login.frigate', 'user', user.id);
+
+    if (user.mfaEnabled) return { mfaRequired: true, mfaToken: this.auth.signMfa(user.id) };
+    if (process.env.MFA_ENFORCE !== 'false') {
+      const setup = await this.auth.beginMfa(user.id, user.username);
+      return { mfaSetupRequired: true, mfaToken: this.auth.signMfa(user.id), ...setup };
+    }
+    setRefreshCookie(res, await this.auth.issueRefresh(user.id));
+    return { accessToken: this.auth.signAccess(user.id, user.username) };
   }
 
   @Public()

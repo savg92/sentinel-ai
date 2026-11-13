@@ -2,6 +2,7 @@ import { Inject, Injectable, Optional, UnauthorizedException } from '@nestjs/com
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
+import { request as httpsRequest } from 'https';
 import { PRISMA } from '../db/db.module';
 import type { Prisma } from '../db/db.module';
 
@@ -138,6 +139,94 @@ export class AuthService {
     if (!this.prisma) return { mfaEnabled: false };
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     return { mfaEnabled: user?.mfaEnabled ?? false };
+  }
+
+  /**
+   * Validate a Frigate session cookie against Frigate's authenticated port and
+   * return its identity. Frigate is the single identity provider for the
+   * combined UI: the browser already holds `frigate_token` on the shared
+   * origin, so Sentinel never has to ask for a second password.
+   *
+   * The internal URL uses Frigate's self-signed cert, hence
+   * `rejectUnauthorized: false` — this call never leaves the Docker network.
+   */
+  frigateProfile(cookie: string): Promise<{ username: string; role: string } | null> {
+    if (!cookie) return Promise.resolve(null);
+    const base = process.env.FRIGATE_INTERNAL_URL ?? 'https://frigate:8971';
+    let url: URL;
+    try {
+      url = new URL('/api/profile', base);
+    } catch {
+      return Promise.resolve(null);
+    }
+
+    return new Promise((resolve) => {
+      const req = httpsRequest(
+        {
+          hostname: url.hostname,
+          port: url.port || 443,
+          path: url.pathname,
+          method: 'GET',
+          headers: { Cookie: cookie, Accept: 'application/json' },
+          rejectUnauthorized: false,
+          timeout: 4000,
+        },
+        (res) => {
+          if (res.statusCode !== 200) {
+            res.resume();
+            resolve(null);
+            return;
+          }
+          let body = '';
+          res.setEncoding('utf8');
+          res.on('data', (chunk: string) => {
+            if (body.length < 64_000) body += chunk;
+          });
+          res.on('end', () => {
+            try {
+              const profile = JSON.parse(body) as { username?: string; role?: string };
+              if (!profile.username || profile.username === 'anonymous') {
+                resolve(null);
+                return;
+              }
+              resolve({ username: profile.username, role: profile.role ?? 'viewer' });
+            } catch {
+              resolve(null);
+            }
+          });
+        },
+      );
+      req.on('timeout', () => req.destroy());
+      req.on('error', () => resolve(null));
+      req.end();
+    });
+  }
+
+  /**
+   * Map a Frigate identity to a Sentinel user. Existing users (matched by
+   * username) are reused unchanged. New identities are only provisioned when
+   * Frigate says they are admins, so a lower-privileged Frigate account can
+   * never mint a Sentinel admin by accident.
+   */
+  async ensureFrigateUser(username: string, role: string) {
+    if (!this.prisma) throw new UnauthorizedException('frigate sso requires Postgres');
+    const existing = await this.prisma.user.findUnique({ where: { username } });
+    if (existing) return existing;
+    if (role !== 'admin') throw new UnauthorizedException('frigate user is not a Sentinel admin');
+
+    // Unusable password: this account is only reachable through Frigate SSO.
+    const passwordHash = await this.hash(randomBytes(32).toString('hex'));
+    const user = await this.prisma.user.create({
+      data: { username, passwordHash, role: 'admin' },
+    });
+    const sites = await this.prisma.site.findMany({ select: { id: true } });
+    if (sites.length) {
+      await this.prisma.membership.createMany({
+        data: sites.map((site) => ({ userId: user.id, siteId: site.id, rbacRole: 'Owner' })),
+        skipDuplicates: true,
+      });
+    }
+    return user;
   }
 
   signMfa(sub: string): string {

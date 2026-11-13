@@ -56,5 +56,29 @@ if [ ! -f secrets/jwt_private_key.pem ]; then
 fi
 touch secrets/telegram_bot_token.txt secrets/smtp_credentials.txt secrets/grafana_admin_password.txt
 if [ ! -s secrets/grafana_admin_password.txt ]; then openssl rand -base64 24 > secrets/grafana_admin_password.txt; fi
+
+# Local TLS certificate for the sentinel.local entry point (browsers still
+# warn: this is a self-signed cert for a single host, not a public CA).
+mkdir -p config/traefik/certs
+if [ ! -f config/traefik/certs/sentinel.local.crt ]; then
+  openssl req -x509 -newkey rsa:2048 -sha256 -days 825 -nodes \
+    -keyout config/traefik/certs/sentinel.local.key \
+    -out config/traefik/certs/sentinel.local.crt \
+    -subj "/CN=sentinel.local" \
+    -addext "subjectAltName=DNS:sentinel.local,DNS:traefik.sentinel.local,DNS:localhost,IP:127.0.0.1" >/dev/null 2>&1
+  echo "wrote config/traefik/certs/sentinel.local.{crt,key}"
+fi
+
+# Traefik dashboard basic-auth (the dashboard router references this file).
+mkdir -p config/traefik/dynamic
+if [ ! -f secrets/traefik_dashboard_password.txt ]; then
+  openssl rand -base64 24 > secrets/traefik_dashboard_password.txt
+  echo "wrote secrets/traefik_dashboard_password.txt"
+fi
+if [ ! -f config/traefik/dynamic/traefik-users.htpasswd ] && command -v htpasswd >/dev/null 2>&1; then
+  htpasswd -nbB admin "$(cat secrets/traefik_dashboard_password.txt)" > config/traefik/dynamic/traefik-users.htpasswd
+  echo "wrote config/traefik/dynamic/traefik-users.htpasswd"
+fi
+
 chmod 600 secrets/*
 echo "done — configure optional Telegram/SMTP tokens during onboarding (FR-NFS-04: notifications never gate core functionality)."

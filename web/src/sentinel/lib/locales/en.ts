@@ -43,6 +43,7 @@ export const en = {
   'auth.mfaTitle': 'Two-factor code',
   'auth.mfaPlaceholder': '6-digit code',
   'auth.mfaSubmit': 'Verify',
+  'auth.ssoChecking': 'Signing you in with Frigate…',
   'cameras.title': 'Cameras',
   'cameras.addTitle': 'Add camera',
   'cameras.namePh': 'Name',

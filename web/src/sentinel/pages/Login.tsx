@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { LogIn } from 'lucide-react';
-import { api, setAccessToken } from '../lib/api';
+import { api, setAccessToken, tryFrigateSso } from '../lib/api';
 import { LanguageSwitch, useLocale } from '../components/LocaleProvider';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
@@ -16,8 +16,37 @@ export default function LoginPage() {
   const [mfaCode, setMfaCode] = useState('');
   const [setupSecret, setSetupSecret] = useState('');
   const [setupUrl, setSetupUrl] = useState('');
+  const [checking, setChecking] = useState(true);
   const { tr } = useLocale();
   const navigate = useNavigate();
+
+  // One login for the whole UI: if this origin already has a Frigate session,
+  // trade it for a Sentinel token instead of showing a second password form.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const sso = await tryFrigateSso();
+      if (cancelled) return;
+      if (sso?.accessToken) {
+        setAccessToken(sso.accessToken);
+        navigate('/sentinel', { replace: true });
+        return;
+      }
+      if (sso?.mfaToken) {
+        setMfaToken(sso.mfaToken);
+        if (sso.mfaSetupRequired) {
+          setSetupSecret(sso.secret ?? '');
+          setSetupUrl(sso.otpauthUrl ?? '');
+        }
+        setMsg(tr('auth.mfaTitle'));
+      }
+      setChecking(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -88,7 +117,9 @@ export default function LoginPage() {
           <CardTitle>{tr('auth.title')}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          {!mfaToken ? (
+          {checking ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">{tr('auth.ssoChecking')}</p>
+          ) : !mfaToken ? (
             <form onSubmit={submit} className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="username">{tr('auth.username')}</Label>

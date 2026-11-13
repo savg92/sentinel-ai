@@ -137,6 +137,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           <button
             onClick={async () => {
               await api('/auth/logout', { method: 'POST' }).catch(() => null);
+              // Unified login: drop the Frigate session too, otherwise the
+              // login page would immediately SSO straight back in.
+              await fetch('/api/logout', { credentials: 'include', redirect: 'manual' }).catch(() => null);
               clearAccessToken();
               navigate('/sentinel/login');
             }}

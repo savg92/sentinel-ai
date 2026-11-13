@@ -150,3 +150,36 @@ function currentToken(): string {
     return '';
   }
 }
+
+export interface FrigateSsoResult {
+  accessToken?: string;
+  mfaRequired?: boolean;
+  mfaSetupRequired?: boolean;
+  mfaToken?: string;
+  secret?: string;
+  otpauthUrl?: string;
+}
+
+/**
+ * Exchange the Frigate session cookie (same origin) for a Sentinel token.
+ * Uses raw fetch: a 401 here means "not signed in to Frigate", which must not
+ * trigger the refresh/expired machinery in `api()`.
+ */
+export async function tryFrigateSso(): Promise<FrigateSsoResult | null> {
+  const controller = new AbortController();
+  // Never leave the login page stuck on "Signing you in…" if Frigate is slow.
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(`${API}/auth/frigate`, {
+      method: 'POST',
+      credentials: 'include',
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as FrigateSsoResult;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
