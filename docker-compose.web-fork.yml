@@ -1,5 +1,6 @@
-# Step 1 of the web-fork migration: run the forked Frigate SPA next to the
-# upstream Frigate container. Local-only; not part of the supported topology.
+# Dev-only: run a second copy of the forked SPA beside the stack on
+# http://127.0.0.1:3000, without touching the supported `frontend` service.
+# The supported deployment is `docker compose -f docker-compose.yml up`.
 services:
   web-fork:
     build:
