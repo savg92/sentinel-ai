@@ -87,7 +87,7 @@ function currentSite(explicit?: string): string | undefined {
 // minting a rotation (which used to look like token theft server-side).
 let refreshInflight: Promise<boolean> | null = null;
 
-function tryRefresh(): Promise<boolean> {
+export function tryRefresh(): Promise<boolean> {
   if (!refreshInflight) {
     refreshInflight = (async () => {
       try {

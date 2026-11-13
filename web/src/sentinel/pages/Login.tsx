@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { LogIn } from 'lucide-react';
-import { api, setAccessToken, tryFrigateSso } from '../lib/api';
+import { api, setAccessToken, tryFrigateSso, tryRefresh } from '../lib/api';
 import { LanguageSwitch, useLocale } from '../components/LocaleProvider';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
@@ -25,6 +25,13 @@ export default function LoginPage() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      // Returning users (access token expired, refresh cookie still valid)
+      // must not be asked for a second factor again. Only fall through to
+      // Frigate SSO when there is no usable Sentinel session at all.
+      if (await tryRefresh()) {
+        if (!cancelled) navigate('/sentinel', { replace: true });
+        return;
+      }
       const sso = await tryFrigateSso();
       if (cancelled) return;
       if (sso?.accessToken) {

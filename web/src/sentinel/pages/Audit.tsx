@@ -15,7 +15,7 @@ export default function AuditPage() {
   const [filters, setFilters] = useState({ user: '', action: '' });
   const [verdict, setVerdict] = useState('');
   const { tr, locale } = useLocale();
-  const { data: entries = [] } = useAuditLog(filters.user, filters.action, !!(filters.user || filters.action));
+  const { data: entries = [] } = useAuditLog(filters.user, filters.action, true);
   const verify = useAuditVerify();
 
   async function query() {

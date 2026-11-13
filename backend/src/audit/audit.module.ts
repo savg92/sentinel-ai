@@ -64,7 +64,9 @@ export class AuditService {
       where: {
         ...(filters.user ? { userId: filters.user } : {}),
         ...(filters.action ? { action: filters.action } : {}),
-        ...(filters.siteId ? { siteId: filters.siteId } : {}),
+        // Site-scoped views still include global entries (logins, user
+        // administration) whose site_id is null — matching the in-memory path.
+        ...(filters.siteId ? { OR: [{ siteId: filters.siteId }, { siteId: null }] } : {}),
       },
       orderBy: { createdAt: 'desc' },
       take: 200,

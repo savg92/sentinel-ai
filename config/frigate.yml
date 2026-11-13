@@ -32,7 +32,9 @@ cameras:
 
   a52_2:
     ffmpeg:
-      input_args: -rtsp_transport tcp -avoid_negative_ts make_zero -fflags +genpts+igndts+discardcorrupt -timeout 60000000 -use_wallclock_as_timestamps 1
+      input_args: -rtsp_transport tcp -avoid_negative_ts make_zero -fflags 
+        +genpts+igndts+discardcorrupt -timeout 60000000 
+        -use_wallclock_as_timestamps 1
       inputs:
         - path: rtsp://admin:test1234@192.168.1.42:8080/h264_ulaw.sdp
           roles:
@@ -44,5 +46,22 @@ cameras:
       fps: 10
     record:
       enabled: true
+      # The phone's H.264 stream runs ~16 Mbps at 640x480, so 24/7
+      # continuous recording would fill the volume in hours. Keep motion
+      # segments (the timeline's "something happened" footage) for 3 days,
+      # and detection/alert segments for 10. Disk-pressure cleanup still
+      # applies first when the volume runs low.
+      motion:
+        days: 3
+      alerts:
+        retain:
+          days: 10
+      detections:
+        retain:
+          days: 10
+      # Never record 24/7: this stream is ~16 Mbps, so continuous footage
+      # would consume the whole volume in hours.
+      continuous:
+        days: 0
   # --- sentinel-managed-end ---
 version: 0.18-0
