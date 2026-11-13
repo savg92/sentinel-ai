@@ -44,6 +44,7 @@ export const en = {
   'auth.mfaPlaceholder': '6-digit code',
   'auth.mfaSubmit': 'Verify',
   'auth.ssoChecking': 'Signing you in with Frigate…',
+  'auth.ssoMfaTitle': 'Signed in with Frigate — enter your Sentinel two-factor code.',
   'cameras.title': 'Cameras',
   'cameras.addTitle': 'Add camera',
   'cameras.namePh': 'Name',

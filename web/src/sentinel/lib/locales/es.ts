@@ -46,6 +46,7 @@ export const es: Partial<Dict> = {
   'auth.mfaPlaceholder': 'Código de 6 dígitos',
   'auth.mfaSubmit': 'Verificar',
   'auth.ssoChecking': 'Iniciando sesión con Frigate…',
+  'auth.ssoMfaTitle': 'Sesión iniciada con Frigate: introduce tu código de dos pasos de Sentinel.',
   'cameras.title': 'Cámaras',
   'cameras.addTitle': 'Añadir cámara',
   'cameras.namePh': 'Nombre',

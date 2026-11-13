@@ -45,7 +45,7 @@ export default function LoginPage() {
           setSetupSecret(sso.secret ?? '');
           setSetupUrl(sso.otpauthUrl ?? '');
         }
-        setMsg(tr('auth.mfaTitle'));
+        setMsg(tr('auth.ssoMfaTitle'));
       }
       setChecking(false);
     })();
