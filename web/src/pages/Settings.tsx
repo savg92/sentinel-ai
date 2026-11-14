@@ -51,6 +51,8 @@ import MediaSyncSettingsView from "@/views/settings/MediaSyncSettingsView";
 import RegionGridSettingsView from "@/views/settings/RegionGridSettingsView";
 import Go2RtcStreamsSettingsView from "@/views/settings/Go2RtcStreamsSettingsView";
 import DetectorsAndModelSettingsView from "@/views/settings/DetectorsAndModelSettingsView";
+// SENTINEL: one native Settings section for the pages Frigate does not have.
+import SentinelSettingsView from "@/sentinel/frigate/SentinelSettingsView";
 import {
   SingleSectionPage,
   type SettingsPageProps,
@@ -181,6 +183,8 @@ const allSettingsViews = [
   "notifications",
   "mediaSync",
   "regionGrid",
+  // SENTINEL: unique Sentinel AI configuration (rules, areas, channels, users, MFA)
+  "sentinel",
 ] as const;
 type SettingsType = (typeof allSettingsViews)[number];
 
@@ -432,6 +436,11 @@ const settingsGroups = [
       { key: "users", component: UsersView },
       { key: "roles", component: RolesView },
     ],
+  },
+  {
+    // SENTINEL: keep all Sentinel-only configuration behind one native entry.
+    label: "sentinel",
+    items: [{ key: "sentinel", component: SentinelSettingsView }],
   },
   {
     label: "notifications",

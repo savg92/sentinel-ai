@@ -36,6 +36,8 @@ import {
 import { getChunkedTimeRange } from "@/utils/timelineUtil";
 import { isReplayCamera } from "@/utils/cameraUtil";
 import { getEndOfDayTimestamp } from "@/utils/dateUtil";
+// SENTINEL: threat score on each review thumbnail.
+import { SentinelThreatBadge } from "@/sentinel/frigate/SentinelThreatBadge";
 import axios from "axios";
 import {
   MutableRefObject,
@@ -885,6 +887,10 @@ function DetectionReview({
                           onSelectReview(review, ctrl, detail);
                         }}
                       />
+                    </div>
+                    {/* SENTINEL: keep the threat score visible on the card itself. */}
+                    <div className="pointer-events-none absolute right-1 top-1 z-20">
+                      <SentinelThreatBadge review={value} />
                     </div>
                     <div
                       className={cn(

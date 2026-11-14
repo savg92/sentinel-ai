@@ -11,6 +11,7 @@ COPY prisma/ ./prisma/
 RUN --mount=type=cache,target=/root/.bun/install/cache \
     bunx prisma generate
 COPY tsconfig.json ./
+COPY bunfig.toml ./
 COPY src/ ./src/
 RUN bun run build
 # Runtime user: intentionally still root. Two hard constraints make dropping

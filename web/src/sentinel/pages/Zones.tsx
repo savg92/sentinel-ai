@@ -187,9 +187,7 @@ function AreaCard({ area, cameras }: { area: Area; cameras: Camera[] }) {
           <ul className="divide-y divide-border">
             {inArea.map((c) => (
               <li key={c.id} className="flex items-center justify-between py-2">
-                <a href={`/watch/${c.id}`} className="font-medium text-primary underline-offset-4 hover:underline">
-                  {c.name}
-                </a>
+                <span className="font-medium">{c.name}</span>
                 <Button
                   variant="ghost"
                   size="sm"
@@ -239,9 +237,7 @@ export default function AreasPage() {
             <ul className="divide-y divide-border">
               {unassigned.map((c) => (
                 <li key={c.id} className="py-2">
-                  <a href={`/cameras/${c.id}`} className="font-medium text-primary underline-offset-4 hover:underline">
-                    {c.name}
-                  </a>
+                  <span className="font-medium">{c.name}</span>
                 </li>
               ))}
             </ul>

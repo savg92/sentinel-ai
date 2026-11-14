@@ -28,10 +28,12 @@ export class EventsController {
     const event = await this.events.get(id, siteId);
     if (!event) return null;
     // Detailed payload: snapshot/timeline metadata + behavior flags + threat breakdown (06-api-spec §1.5).
+    // Use the resolved UUID: callers may pass a Frigate event id, which is not a UUID
+    // and would make the behavior/rule-match queries fail.
     return {
       ...event,
-      behavior: await this.events.getBehavior(id),
-      ruleMatches: await this.rules.matchesFor(id),
+      behavior: await this.events.getBehavior(event.eventId),
+      ruleMatches: await this.rules.matchesFor(event.eventId),
     };
   }
 

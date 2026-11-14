@@ -62,11 +62,36 @@ cameras:
       # Never record 24/7: this stream is ~16 Mbps, so continuous footage
       # would consume the whole volume in hours.
       continuous:
-        days: 5
+        days: 0
   # --- sentinel-managed-end ---
     objects:
       track:
         - person
     birdseye:
       enabled: false
+    notifications:
+      enabled: true
+      cooldown: 3
 version: 0.18-0
+profiles:
+  savg:
+    friendly_name: savg
+camera_groups:
+  Garage:
+    order: 1
+    icon: LuCarFront
+    cameras: a52_2
+snapshots:
+  timestamp: true
+timestamp_style:
+  position: bl
+face_recognition:
+  enabled: true
+ui:
+  time_format: 24hour
+telemetry:
+  stats:
+    amd_gpu_stats: false
+    intel_gpu_stats: false
+notifications:
+  enabled: false

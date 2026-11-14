@@ -6,7 +6,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { isDesktop, isMobile } from "react-device-detect";
 import GeneralMetrics from "@/views/system/GeneralMetrics";
 import StorageMetrics from "@/views/system/StorageMetrics";
-import { LuActivity, LuHardDrive, LuSearchCode } from "react-icons/lu";
+import { LuActivity, LuHardDrive, LuSearchCode, LuShieldCheck } from "react-icons/lu";
 import { FaVideo } from "react-icons/fa";
 import Logo from "@/components/Logo";
 import useOptimisticState from "@/hooks/use-optimistic-state";
@@ -16,8 +16,16 @@ import { Toaster } from "@/components/ui/sonner";
 import { FrigateConfig } from "@/types/frigateConfig";
 import EnrichmentMetrics from "@/views/system/EnrichmentMetrics";
 import { useTranslation } from "react-i18next";
+// SENTINEL: analytics + audit live beside Frigate's own system metrics.
+import SentinelSystemView from "@/sentinel/frigate/SentinelSystemView";
 
-const allMetrics = ["general", "enrichments", "storage", "cameras"] as const;
+const allMetrics = [
+  "general",
+  "enrichments",
+  "storage",
+  "cameras",
+  "sentinel",
+] as const;
 type SystemMetric = (typeof allMetrics)[number];
 
 function System() {
@@ -102,6 +110,7 @@ function System() {
               {item == "enrichments" && <LuSearchCode className="size-4" />}
               {item == "storage" && <LuHardDrive className="size-4" />}
               {item == "cameras" && <FaVideo className="size-4" />}
+              {item == "sentinel" && <LuShieldCheck className="size-4" />}
               {isDesktop && (
                 <div className="smart-capitalize">{t(item + ".title")}</div>
               )}
@@ -156,6 +165,11 @@ function System() {
             setLastUpdated={setLastUpdated}
             isActive={page == "cameras"}
           />
+        </div>
+      )}
+      {visitedTabs.has("sentinel") && (
+        <div className={page == "sentinel" ? "contents" : "hidden"}>
+          <SentinelSystemView />
         </div>
       )}
     </div>

@@ -5,7 +5,7 @@ import { useMemo } from "react";
 import { isDesktop } from "react-device-detect";
 import { FaCompactDisc, FaVideo } from "react-icons/fa";
 import { IoSearch } from "react-icons/io5";
-import { LuConstruction, LuShieldCheck } from "react-icons/lu";
+import { LuConstruction } from "react-icons/lu";
 import { MdCategory, MdChat, MdVideoLibrary } from "react-icons/md";
 import { TbFaceId } from "react-icons/tb";
 import useSWR from "swr";
@@ -19,7 +19,6 @@ export const ID_PLAYGROUND = 5;
 export const ID_FACE_LIBRARY = 6;
 export const ID_CLASSIFICATION = 7;
 export const ID_CHAT = 8;
-export const ID_SENTINEL = 9;
 
 export default function useNavigation(
   variant: "primary" | "secondary" = "primary",
@@ -99,16 +98,6 @@ export default function useNavigation(
           title: "menu.chat",
           url: "/chat",
           enabled: isDesktop && isAdmin && hasChatAgent,
-        },
-        {
-          // Sentinel AI is a separate app mounted at /sentinel. `external`
-          // forces a full page load so the top-level dispatch picks it up.
-          id: ID_SENTINEL,
-          variant,
-          icon: LuShieldCheck,
-          title: "menu.sentinel",
-          url: "/sentinel",
-          external: true,
         },
       ] as NavData[],
     [config?.face_recognition?.enabled, hasChatAgent, variant, isAdmin],

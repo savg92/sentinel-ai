@@ -88,9 +88,21 @@ export class TenantService {
     return false;
   }
 
-  async listSites() {
+  async listSites(userId?: string) {
     const db = this.system ?? this.prisma;
     if (!db) return [];
+    // Members see only their own sites: offering a site the caller cannot
+    // enter turns the picker into a 403 trap. Bootstrap users (zero
+    // memberships) keep the legacy global view.
+    if (userId && this.prisma) {
+      const memberships = await this.prisma.membership.findMany({ where: { userId }, select: { siteId: true } });
+      if (memberships.length > 0) {
+        return db.site.findMany({
+          where: { id: { in: memberships.map((m) => m.siteId) } },
+          orderBy: { createdAt: 'asc' },
+        });
+      }
+    }
     return db.site.findMany({ orderBy: { createdAt: 'asc' } });
   }
 
@@ -261,8 +273,8 @@ class InviteDto {
 export class SitesController {
   constructor(private readonly tenants: TenantService) {}
 
-  @Get() @NoSite() list() {
-    return this.tenants.listSites();
+  @Get() @NoSite() list(@Req() req: { userId?: string }) {
+    return this.tenants.listSites(req.userId);
   }
 
   @Post()

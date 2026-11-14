@@ -41,6 +41,8 @@ import { MdAutoAwesome } from "react-icons/md";
 import { GenAISummaryDialog } from "../overlay/chip/GenAISummaryChip";
 import { getTranslatedLabel } from "@/utils/i18n";
 import { formatList } from "@/utils/stringUtil";
+// SENTINEL: threat score from the Sentinel AI backend, shown on review cards.
+import { SentinelThreatBadge } from "@/sentinel/frigate/SentinelThreatBadge";
 
 type ReviewCardProps = {
   event: ReviewSegment;
@@ -230,11 +232,14 @@ export default function ReviewCard({
             )}
           </TooltipContent>
         </Tooltip>
-        <TimeAgo
-          className="text-xs text-muted-foreground"
-          time={event.start_time * 1000}
-          dense
-        />
+        <div className="flex items-center gap-2">
+          <SentinelThreatBadge review={event} />
+          <TimeAgo
+            className="text-xs text-muted-foreground"
+            time={event.start_time * 1000}
+            dense
+          />
+        </div>
       </div>
       {event.data.metadata?.title && (
         <GenAISummaryDialog review={event}>

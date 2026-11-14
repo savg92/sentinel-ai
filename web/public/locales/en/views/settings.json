@@ -84,6 +84,7 @@
     "integrationLpr": "License plate recognition",
     "integrationObjectClassification": "Object classification",
     "integrationAudioTranscription": "Audio transcription",
+    "sentinel": "Sentinel AI",
     "cameraDetect": "Object detection",
     "cameraFfmpeg": "Streams (FFmpeg)",
     "cameraRecording": "Recording",

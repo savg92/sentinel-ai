@@ -4,6 +4,7 @@
     "storage": "Storage Stats - Frigate",
     "general": "General Stats - Frigate",
     "enrichments": "Enrichments Stats - Frigate",
+    "sentinel": "Sentinel AI - Frigate",
     "logs": {
       "frigate": "Frigate Logs - Frigate",
       "go2rtc": "Go2RTC Logs - Frigate",
@@ -12,6 +13,9 @@
     }
   },
   "title": "System",
+  "sentinel": {
+    "title": "Sentinel AI"
+  },
   "metrics": "System metrics",
   "logs": {
     "websocket": {
