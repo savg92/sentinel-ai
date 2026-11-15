@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, Get, Injectable, Inject, Module, Optional, Param, Post, Put } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Injectable, Inject, Module, Optional, Param, Post, Put, Req } from '@nestjs/common';
 import { IsString, MinLength } from 'class-validator';
 import { AuditService } from '../audit/audit.module';
 import { AuditModule } from '../audit/audit.module';
@@ -9,7 +9,7 @@ import type { Prisma } from '../db/db.module';
 import { DbModule } from '../db/db.module';
 import { isUuid } from '../common/uuid';
 import { SiteId } from '../tenant/site-id';
-import { RequireCapability, ROLE_CAPABILITIES, siteForbidden } from '../tenant/tenant.module';
+import { NoSite, RequireCapability, ROLE_CAPABILITIES, siteForbidden } from '../tenant/tenant.module';
 
 const RBAC_ROLES = Object.keys(ROLE_CAPABILITIES);
 
@@ -66,6 +66,25 @@ export class UsersService {
     return { id, mfaEnabled: false };
   }
 
+  /** Minimal roster for the native Users page: status only, no memberships. */
+  async roster() {
+    const prisma = this.requireDb();
+    const users = await prisma.user.findMany({
+      select: { id: true, username: true, mfaEnabled: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    return users.map((u) => ({ id: u.id, username: u.username, mfaEnabled: u.mfaEnabled ?? false }));
+  }
+
+  /** Reset by username so Frigate's user list can act without Sentinel ids. */
+  async resetMfaByUsername(username: string) {
+    const prisma = this.requireDb();
+    const user = await prisma.user.findUnique({ where: { username } });
+    if (!user) return { username, reset: false, reason: 'no sentinel account' };
+    await prisma.user.update({ where: { id: user.id }, data: { mfaEnabled: false, mfaSecret: null } });
+    return { username, reset: true };
+  }
+
   async setMemberRole(userId: string, siteId: string, rbacRole: string) {
     if (!isUuid(userId) || !isUuid(siteId)) throw new BadRequestException('userId and siteId must be UUIDs');
     if (!RBAC_ROLES.includes(rbacRole)) throw new BadRequestException(`unknown RBAC role: ${rbacRole}`);
@@ -99,12 +118,37 @@ export class UsersController {
   constructor(
     private readonly users: UsersService,
     private readonly audit: AuditService,
+    private readonly auth: AuthService,
   ) {}
+
+  private async assertAdmin(req: { userId?: string }): Promise<void> {
+    if (!req.userId || !(await this.auth.isAdmin(req.userId))) {
+      throw new ForbiddenException('admin only');
+    }
+  }
 
   @Get()
   @RequireCapability('users.manage')
   list() {
     return this.users.list();
+  }
+
+  // NoSite: the native Users page is not scoped to the selected site, and
+  // this exposes status only (no memberships or hashes).
+  @Get('roster')
+  @NoSite()
+  async roster(@Req() req: { userId?: string }) {
+    await this.assertAdmin(req);
+    return this.users.roster();
+  }
+
+  @Post('by-username/:username/reset-mfa')
+  @NoSite()
+  async resetMfaByUsername(@Req() req: { userId?: string }, @Param('username') username: string) {
+    await this.assertAdmin(req);
+    const res = await this.users.resetMfaByUsername(username);
+    this.audit.record('mfa.reset', 'user', undefined);
+    return res;
   }
 
   @Post()

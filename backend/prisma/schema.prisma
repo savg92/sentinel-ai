@@ -276,3 +276,13 @@ model NotificationChannel {
 
   @@map("notification_channels")
 }
+
+// Global policy toggles (e.g. whether MFA is required). Small key/value store
+// so admins can change runtime policy without editing compose env vars.
+model Setting {
+  key       String   @id @db.VarChar(100)
+  value     String   @db.VarChar(255)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("settings")
+}

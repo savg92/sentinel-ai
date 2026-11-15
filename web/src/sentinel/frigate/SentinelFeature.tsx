@@ -1,8 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ShieldCheck } from 'lucide-react';
+import { LogIn, ShieldCheck } from 'lucide-react';
 import {
   api,
-  errorMessage,
   getAccessToken,
   setAccessToken,
   tryFrigateSso,
@@ -13,28 +12,32 @@ import { LocaleProvider, useLocale } from '../components/LocaleProvider';
 import { ToastProvider } from '../components/Toast';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
-import { Input } from '../components/ui/input';
-import { Label } from '../components/ui/label';
 import type { Site } from '../lib/types';
 
-type Phase = 'checking' | 'ready' | 'mfa' | 'login';
+type Phase = 'checking' | 'ready' | 'notice';
+
+/** Where to send the user back after the login page finishes MFA. */
+function currentPath(): string {
+  return window.location.pathname + window.location.search;
+}
+
+/** Login lives on Frigate's own entry point, outside the SPA router. */
+function loginUrl(next: string): string {
+  const base = `${window.location.protocol}//${window.location.host}${window.baseUrl || '/'}`;
+  return `${base.replace(/\/$/, '')}/login?next=${encodeURIComponent(next)}`;
+}
 
 /**
  * Sentinel features live inside Frigate's Settings/System, so they need the
  * same auth and site selection the old /sentinel shell provided — without a
- * second shell. Keep this file free of Frigate imports so upstream merges
- * only touch the one-line mounts in Settings.tsx / System.tsx.
+ * second shell. Authentication is established at Frigate's login page; this
+ * component only bootstraps an existing session and otherwise links back to
+ * that page. Keep it free of Frigate imports so upstream merges only touch the
+ * one-line mounts in Settings.tsx / System.tsx.
  */
 function SentinelSession({ children }: { children: ReactNode }) {
   const { tr } = useLocale();
   const [phase, setPhase] = useState<Phase>('checking');
-  const [mfaToken, setMfaToken] = useState('');
-  const [setupSecret, setSetupSecret] = useState('');
-  const [setupUrl, setSetupUrl] = useState('');
-  const [code, setCode] = useState('');
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [msg, setMsg] = useState('');
   const [sites, setSites] = useState<Site[]>([]);
   const [siteId, setSiteId] = useState('');
 
@@ -95,6 +98,9 @@ function SentinelSession({ children }: { children: ReactNode }) {
       if (await tryRefresh()) {
         if (!cancelled && (await finish())) return;
       }
+      // Silent SSO only succeeds when the global MFA policy is off or this
+      // user already completed it at login. A pending MFA challenge is never
+      // rendered here — the login page owns that step.
       const sso = await tryFrigateSso();
       if (cancelled) return;
       if (sso?.accessToken) {
@@ -102,84 +108,13 @@ function SentinelSession({ children }: { children: ReactNode }) {
         await finish();
         return;
       }
-      if (sso?.mfaToken) {
-        setMfaToken(sso.mfaToken);
-        if (sso.mfaSetupRequired) {
-          setSetupSecret(sso.secret ?? '');
-          setSetupUrl(sso.otpauthUrl ?? '');
-        }
-        setMsg(tr('auth.ssoMfaTitle'));
-        setPhase('mfa');
-        return;
-      }
-      setPhase('login');
+      setPhase('notice');
     })();
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  async function submitLogin(e: React.FormEvent) {
-    e.preventDefault();
-    const res = await api('/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ username, password }),
-    });
-    if (!res.ok) {
-      setMsg(await errorMessage(tr, res));
-      return;
-    }
-    const body = (await res.json()) as {
-      accessToken?: string;
-      mfaRequired?: boolean;
-      mfaSetupRequired?: boolean;
-      mfaToken?: string;
-      secret?: string;
-      otpauthUrl?: string;
-    };
-    if (body.accessToken) {
-      setAccessToken(body.accessToken);
-      await finish();
-      return;
-    }
-    if (body.mfaToken) {
-      setMfaToken(body.mfaToken);
-      if (body.mfaSetupRequired) {
-        setSetupSecret(body.secret ?? '');
-        setSetupUrl(body.otpauthUrl ?? '');
-      }
-      setMsg(tr('auth.mfaTitle'));
-      setPhase('mfa');
-      return;
-    }
-    setMsg(tr('auth.invalid'));
-  }
-
-  async function submitMfa(e: React.FormEvent) {
-    e.preventDefault();
-    if (setupSecret) {
-      const enable = await api('/auth/mfa/enable', {
-        method: 'POST',
-        body: JSON.stringify({ mfaToken, code }),
-      });
-      if (!enable.ok) {
-        setMsg(tr('auth.invalid'));
-        return;
-      }
-    }
-    const res = await api('/auth/mfa/verify', {
-      method: 'POST',
-      body: JSON.stringify({ mfaToken, code }),
-    });
-    if (!res.ok) {
-      setMsg(tr('auth.invalid'));
-      return;
-    }
-    const body = (await res.json()) as { accessToken?: string };
-    if (body.accessToken) setAccessToken(body.accessToken);
-    await finish();
-  }
 
   function changeSite(next: string) {
     setSiteId(next);
@@ -202,72 +137,22 @@ function SentinelSession({ children }: { children: ReactNode }) {
     );
   }
 
-  if (phase !== 'ready') {
+  if (phase === 'notice') {
     return (
       <div className="mx-auto max-w-md py-8">
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
+            <CardTitle className="flex items-center gap-2 text-base">
               <ShieldCheck className="size-5" /> Sentinel AI
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            {phase === 'mfa' ? (
-              <form onSubmit={submitMfa} className="space-y-4">
-                {setupSecret && (
-                  <div className="space-y-2 text-sm">
-                    <p>
-                      {tr('mfa.secretLabel')}:{' '}
-                      <code className="rounded bg-muted px-1 py-0.5 font-mono">{setupSecret}</code>
-                    </p>
-                    <p className="break-all">
-                      {tr('mfa.urlLabel')}:{' '}
-                      <code className="rounded bg-muted px-1 py-0.5 font-mono">{setupUrl}</code>
-                    </p>
-                  </div>
-                )}
-                <div className="space-y-2">
-                  <Label htmlFor="sentinel-mfa">{tr('auth.mfaPlaceholder')}</Label>
-                  <Input
-                    id="sentinel-mfa"
-                    placeholder={tr('auth.mfaPlaceholder')}
-                    value={code}
-                    onChange={(e) => setCode(e.target.value)}
-                    required
-                    inputMode="numeric"
-                  />
-                </div>
-                <Button type="submit" className="w-full">
-                  {tr('auth.mfaSubmit')}
-                </Button>
-              </form>
-            ) : (
-              <form onSubmit={submitLogin} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="sentinel-user">{tr('auth.username')}</Label>
-                  <Input
-                    id="sentinel-user"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    required
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="sentinel-pass">{tr('auth.password')}</Label>
-                  <Input
-                    id="sentinel-pass"
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                  />
-                </div>
-                <Button type="submit" className="w-full">
-                  {tr('auth.submit')}
-                </Button>
-              </form>
-            )}
-            {msg && <p className="text-sm text-muted-foreground">{msg}</p>}
+            <p className="text-sm text-muted-foreground">{tr('auth.sessionRequired')}</p>
+            <Button asChild className="w-full">
+              <a href={loginUrl(currentPath())}>
+                <LogIn className="mr-2 size-4" /> {tr('auth.signIn')}
+              </a>
+            </Button>
           </CardContent>
         </Card>
       </div>

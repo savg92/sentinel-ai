@@ -14,6 +14,8 @@ import { HiTrash } from "react-icons/hi";
 import { FaUserEdit } from "react-icons/fa";
 
 import { LuPencil, LuPlus, LuShield, LuUserCog } from "react-icons/lu";
+// SENTINEL: per-user MFA status/reset from the Sentinel backend.
+import { useSentinelRoster } from "@/sentinel/frigate/useSentinelRoster";
 import {
   Table,
   TableBody,
@@ -48,6 +50,10 @@ export default function AuthenticationView({
   const { data: config, mutate: updateConfig } =
     useSWR<FrigateConfig>("config");
   const { data: users, mutate: mutateUsers } = useSWR<User[]>("users");
+  // SENTINEL: Sentinel accounts are a subset of Frigate's users; the map is
+  // empty when the caller has no Sentinel session (nothing to show then).
+  const { roster: sentinelRoster, reset: resetSentinelMfa } =
+    useSentinelRoster();
 
   const [showSetPassword, setShowSetPassword] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
@@ -434,6 +440,7 @@ export default function AuthenticationView({
                     {t("users.table.username")}
                   </TableHead>
                   <TableHead>{t("users.table.role")}</TableHead>
+                  <TableHead>{t("users.table.twoFactor")}</TableHead>
                   <TableHead className="text-right">
                     {t("users.table.actions")}
                   </TableHead>
@@ -442,7 +449,7 @@ export default function AuthenticationView({
               <TableBody>
                 {users.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={3} className="h-24 text-center">
+                    <TableCell colSpan={4} className="h-24 text-center">
                       {t("users.table.noUsers")}
                     </TableCell>
                   </TableRow>
@@ -475,6 +482,32 @@ export default function AuthenticationView({
                           })}
                         </Badge>
                       </TableCell>
+                      <TableCell>
+                        {(() => {
+                          const entry = sentinelRoster.get(user.username);
+                          if (!entry) {
+                            return (
+                              <span className="text-xs text-muted-foreground">
+                                {t("users.table.mfaNone")}
+                              </span>
+                            );
+                          }
+                          return (
+                            <Badge
+                              variant={entry.mfaEnabled ? "default" : "outline"}
+                              className={
+                                entry.mfaEnabled
+                                  ? "bg-primary/20 text-primary hover:bg-primary/30"
+                                  : "text-muted-foreground"
+                              }
+                            >
+                              {entry.mfaEnabled
+                                ? t("users.table.mfaEnabled")
+                                : t("users.table.mfaDisabled")}
+                            </Badge>
+                          );
+                        })()}
+                      </TableCell>
                       <TableCell className="text-right">
                         <TooltipProvider>
                           <div className="flex items-center justify-end gap-2">
@@ -501,6 +534,44 @@ export default function AuthenticationView({
                                 </TooltipTrigger>
                                 <TooltipContent>
                                   <p>{t("users.table.changeRole")}</p>
+                                </TooltipContent>
+                              </Tooltip>
+                            )}
+
+                            {sentinelRoster.get(user.username)?.mfaEnabled && (
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-8 px-2"
+                                    onClick={async () => {
+                                      const ok = await resetSentinelMfa(
+                                        user.username,
+                                      );
+                                      if (ok) {
+                                        toast.success(
+                                          t("users.toast.success.mfaReset", {
+                                            user: user.username,
+                                          }),
+                                          { position: "top-center" },
+                                        );
+                                      } else {
+                                        toast.error(
+                                          t("users.toast.error.mfaResetFailed"),
+                                          { position: "top-center" },
+                                        );
+                                      }
+                                    }}
+                                  >
+                                    <LuShield className="size-3.5" />
+                                    <span className="ml-1.5 hidden sm:inline-block">
+                                      {t("users.table.mfaReset")}
+                                    </span>
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  <p>{t("users.table.mfaReset")}</p>
                                 </TooltipContent>
                               </Tooltip>
                             )}

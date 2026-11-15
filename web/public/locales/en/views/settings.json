@@ -989,13 +989,15 @@
         "createUser": "User {{user}} created successfully",
         "deleteUser": "User {{user}} deleted successfully",
         "updatePassword": "Password updated successfully.",
-        "roleUpdated": "Role updated for {{user}}"
+        "roleUpdated": "Role updated for {{user}}",
+        "mfaReset": "Two-factor reset for {{user}}"
       },
       "error": {
         "setPasswordFailed": "Failed to save password: {{errorMessage}}",
         "createUserFailed": "Failed to create user: {{errorMessage}}",
         "deleteUserFailed": "Failed to delete user: {{errorMessage}}",
-        "roleUpdateFailed": "Failed to update role: {{errorMessage}}"
+        "roleUpdateFailed": "Failed to update role: {{errorMessage}}",
+        "mfaResetFailed": "Failed to reset two-factor"
       }
     },
     "table": {
@@ -1005,7 +1007,12 @@
       "noUsers": "No users found.",
       "changeRole": "Change user role",
       "password": "Reset Password",
-      "deleteUser": "Delete user"
+      "deleteUser": "Delete user",
+      "twoFactor": "Two-factor",
+      "mfaEnabled": "Enabled",
+      "mfaDisabled": "Disabled",
+      "mfaReset": "Reset two-factor",
+      "mfaNone": "—"
     },
     "dialog": {
       "form": {

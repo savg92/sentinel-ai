@@ -1,4 +1,4 @@
-import { Inject, Injectable, Optional, UnauthorizedException } from '@nestjs/common';
+import { Inject, Injectable, Optional, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
@@ -139,6 +139,40 @@ export class AuthService {
     if (!this.prisma) return { mfaEnabled: false };
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     return { mfaEnabled: user?.mfaEnabled ?? false };
+  }
+
+  /**
+   * Global MFA policy. DB wins over the compose default so admins can flip it
+   * from Settings without a restart; MFA_ENFORCE=false remains the safe
+   * bootstrap default when the settings table is unreachable.
+   */
+  async mfaEnforced(): Promise<boolean> {
+    const fallback = process.env.MFA_ENFORCE !== 'false';
+    if (!this.prisma) return fallback;
+    try {
+      const row = await this.prisma.setting.findUnique({ where: { key: 'mfa.enforce' } });
+      return row ? row.value !== 'false' : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  async setMfaEnforced(enabled: boolean): Promise<boolean> {
+    if (!this.prisma) throw new ServiceUnavailableException('settings require Postgres');
+    const value = enabled ? 'true' : 'false';
+    await this.prisma.setting.upsert({
+      where: { key: 'mfa.enforce' },
+      update: { value },
+      create: { key: 'mfa.enforce', value },
+    });
+    return enabled;
+  }
+
+  /** Sentinel admin check for NoSite system endpoints (roster, MFA policy). */
+  async isAdmin(userId: string): Promise<boolean> {
+    if (!this.prisma) return true;
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+    return user?.role === 'admin';
   }
 
   /**

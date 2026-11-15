@@ -53,6 +53,9 @@ import Go2RtcStreamsSettingsView from "@/views/settings/Go2RtcStreamsSettingsVie
 import DetectorsAndModelSettingsView from "@/views/settings/DetectorsAndModelSettingsView";
 // SENTINEL: one native Settings section for the pages Frigate does not have.
 import SentinelSettingsView from "@/sentinel/frigate/SentinelSettingsView";
+// SENTINEL: global MFA policy, mounted with Frigate's auth config.
+import { SentinelFeature } from "@/sentinel/frigate/SentinelFeature";
+import SentinelMfaSettings from "@/sentinel/frigate/SentinelMfaSettings";
 import {
   SingleSectionPage,
   type SettingsPageProps,
@@ -236,7 +239,17 @@ const GlobalTimestampStyleSettingsPage = createSectionPage(
 
 const SystemDatabaseSettingsPage = createSectionPage("database", "global");
 const SystemTlsSettingsPage = createSectionPage("tls", "global");
-const SystemAuthenticationSettingsPage = createSectionPage("auth", "global");
+// SENTINEL: Frigate's auth config page also carries the Sentinel MFA policy.
+function SystemAuthenticationSettingsPage(props: SettingsPageProps) {
+  return (
+    <div className="space-y-6">
+      <SentinelFeature>
+        <SentinelMfaSettings />
+      </SentinelFeature>
+      <SingleSectionPage sectionKey="auth" level="global" {...props} />
+    </div>
+  );
+}
 const SystemNetworkingSettingsPage = createSectionPage("networking", "global");
 const SystemProxySettingsPage = createSectionPage("proxy", "global");
 const SystemUiSettingsPage = createSectionPage("ui", "global");

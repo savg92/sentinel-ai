@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Post, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, HttpCode, Post, Put, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ThrottlerGuard, Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
@@ -74,10 +74,12 @@ export class AuthController {
       const user = await this.auth.validateUser(dto.username, dto.password);
       this.audit.record('login.success', 'user', user.id);
       void req;
-      if (user.mfaEnabled) return { mfaRequired: true, mfaToken: this.auth.signMfa(user.id) };
-      // MFA is mandatory (07-security.md §2.6): password-valid but unenrolled
-      // users must enroll before any token is issued — no opt-out path.
-      if (process.env.MFA_ENFORCE !== 'false') {
+      const enforce = await this.auth.mfaEnforced();
+      if (enforce && user.mfaEnabled) return { mfaRequired: true, mfaToken: this.auth.signMfa(user.id) };
+      // MFA is mandatory while the global policy is on (07-security.md §2.6):
+      // password-valid but unenrolled users must enroll before any token is
+      // issued. Turning the policy off in Settings skips both steps.
+      if (enforce) {
         const setup = await this.auth.beginMfa(user.id, user.username);
         return { mfaSetupRequired: true, mfaToken: this.auth.signMfa(user.id), ...setup };
       }
@@ -105,8 +107,9 @@ export class AuthController {
     const user = await this.auth.ensureFrigateUser(profile.username, profile.role);
     this.audit.record('login.frigate', 'user', user.id);
 
-    if (user.mfaEnabled) return { mfaRequired: true, mfaToken: this.auth.signMfa(user.id) };
-    if (process.env.MFA_ENFORCE !== 'false') {
+    const enforce = await this.auth.mfaEnforced();
+    if (enforce && user.mfaEnabled) return { mfaRequired: true, mfaToken: this.auth.signMfa(user.id) };
+    if (enforce) {
       const setup = await this.auth.beginMfa(user.id, user.username);
       return { mfaSetupRequired: true, mfaToken: this.auth.signMfa(user.id), ...setup };
     }
@@ -165,6 +168,31 @@ export class AuthController {
   async mfaStatus(@Req() req: Request) {
     const { sub } = this.subject(req);
     return this.auth.mfaStatus(sub);
+  }
+
+  // Global MFA policy, toggled from Settings → System → Authentication.
+  // NoSite: the policy is system-wide, not scoped to the selected site.
+  @Get('mfa/config')
+  @NoSite()
+  @HttpCode(200)
+  async mfaConfig(@Req() req: Request) {
+    await this.assertAdmin(req);
+    return { enforce: await this.auth.mfaEnforced() };
+  }
+
+  @Put('mfa/config')
+  @NoSite()
+  @HttpCode(200)
+  async setMfaConfig(@Req() req: Request, @Body() dto: { enforce: boolean }) {
+    await this.assertAdmin(req);
+    const enforce = await this.auth.setMfaEnforced(!!dto.enforce);
+    this.audit.record(enforce ? 'mfa.policy.enable' : 'mfa.policy.disable', 'system', undefined);
+    return { enforce };
+  }
+
+  private async assertAdmin(req: Request): Promise<void> {
+    const { sub } = this.subject(req);
+    if (!(await this.auth.isAdmin(sub))) throw new ForbiddenException('admin only');
   }
 
   @Public()

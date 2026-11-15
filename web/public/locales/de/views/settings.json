@@ -607,13 +607,15 @@
         "deleteUser": "Benutzer {{user}} wurde erfolgreich gelöscht",
         "createUser": "Benutzer {{user}} wurde erfolgreich erstellt",
         "updatePassword": "Passwort erfolgreich aktualisiert.",
-        "roleUpdated": "Rolle für {{user}} aktualisiert"
+        "roleUpdated": "Rolle für {{user}} aktualisiert",
+        "mfaReset": "Zwei-Faktor für {{user}} zurückgesetzt"
       },
       "error": {
         "setPasswordFailed": "Speichern des Passworts fehlgeschlagen: {{errorMessage}}",
         "createUserFailed": "Benutzer konnte nicht erstellt werden: {{errorMessage}}",
         "deleteUserFailed": "Benutzer konnte nicht gelöscht werden: {{errorMessage}}",
-        "roleUpdateFailed": "Aktualisierung der Rolle fehlgeschlagen: {{errorMessage}}"
+        "roleUpdateFailed": "Aktualisierung der Rolle fehlgeschlagen: {{errorMessage}}",
+        "mfaResetFailed": "Zwei-Faktor konnte nicht zurückgesetzt werden"
       }
     },
     "title": "Benutzer",
@@ -628,7 +630,12 @@
       "password": "Passwort zurücksetzen",
       "username": "Benutzername",
       "actions": "Aktionen",
-      "role": "Rolle"
+      "role": "Rolle",
+      "twoFactor": "Zwei-Faktor",
+      "mfaEnabled": "Aktiviert",
+      "mfaDisabled": "Deaktiviert",
+      "mfaReset": "Zwei-Faktor zurücksetzen",
+      "mfaNone": "—"
     },
     "dialog": {
       "form": {

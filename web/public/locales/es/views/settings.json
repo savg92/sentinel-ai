@@ -613,13 +613,15 @@
         "createUser": "Usuario {{user}} creado correctamente",
         "deleteUser": "Usuario {{user}} eliminado correctamente",
         "updatePassword": "Contraseña actualizada correctamente.",
-        "roleUpdated": "Rol actualizado para {{user}}"
+        "roleUpdated": "Rol actualizado para {{user}}",
+        "mfaReset": "Verificación en dos pasos restablecida para {{user}}"
       },
       "error": {
         "createUserFailed": "Error al crear el usuario: {{errorMessage}}",
         "deleteUserFailed": "Error al eliminar el usuario: {{errorMessage}}",
         "roleUpdateFailed": "Error al actualizar el rol: {{errorMessage}}",
-        "setPasswordFailed": "Error al guardar la contraseña: {{errorMessage}}"
+        "setPasswordFailed": "Error al guardar la contraseña: {{errorMessage}}",
+        "mfaResetFailed": "No se pudo restablecer la verificación en dos pasos"
       }
     },
     "table": {
@@ -629,7 +631,12 @@
       "noUsers": "No se encontraron usuarios.",
       "changeRole": "Cambiar el rol del usuario",
       "password": "Restablecer Contraseña",
-      "deleteUser": "Eliminar usuario"
+      "deleteUser": "Eliminar usuario",
+      "twoFactor": "Dos pasos",
+      "mfaEnabled": "Activada",
+      "mfaDisabled": "Desactivada",
+      "mfaReset": "Restablecer dos pasos",
+      "mfaNone": "—"
     },
     "dialog": {
       "form": {
