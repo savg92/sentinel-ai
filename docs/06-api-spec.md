@@ -11,12 +11,15 @@ Enforced by the global `TenantGuard` (see ADR-009). Every site-scoped request ca
 ### 1.1 Authentication & System
 | Method | Endpoint | Description | Auth Required |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/auth/login` | Authenticate user; returns tokens, or an MFA step (`mfaRequired` + `mfaToken`, or `mfaSetupRequired` + `mfaToken` + `secret` + `otpauthUrl` when enforcement catches an unenrolled user) | No |
+| `POST` | `/auth/login` | Authenticate user; returns tokens, or an MFA step when the global policy is on (`mfaRequired` + `mfaToken`, or `mfaSetupRequired` + `mfaToken` + `secret` + `otpauthUrl` for an unenrolled user) | No |
+| `POST` | `/auth/frigate` | Exchange the `frigate_token` cookie for Sentinel tokens (SSO entry point); applies the same MFA steps as `/auth/login` | No |
 | `POST` | `/auth/refresh` | Rotate the refresh cookie (parent revoked, child minted; reuse revokes the family) and return a new access token | No |
 | `POST` | `/auth/logout` | Revoke the current refresh session and clear the cookie | No |
 | `POST` | `/auth/password` | Rotate the password (current verified, Argon2id re-hash, all sessions revoked) | Yes |
 | `POST` | `/auth/mfa/setup` | Start TOTP enrollment, return secret + `otpauth://` URL (`07-security.md` §2.6); accepts an `mfaToken` for pre-auth enrollment | Yes |
 | `GET` | `/auth/mfa/status` | Current MFA enrollment state (`{mfaEnabled}`) for the caller | Yes |
+| `GET` | `/auth/mfa/config` | Global MFA policy (`{enforce}`); admin-only, site-independent (`@NoSite`) | Yes |
+| `PUT` | `/auth/mfa/config` | Set the global MFA policy (`{enforce: boolean}`), persisted in `settings.mfa.enforce`; admin-only, audited | Yes |
 | `POST` | `/auth/mfa/enable` | Verify a TOTP code and enforce MFA for the user; accepts an `mfaToken` for first enrollment | Yes |
 | `POST` | `/auth/mfa/disable` | Verify a TOTP code and clear MFA enrollment | Yes |
 | `POST` | `/auth/mfa/verify` | Exchange a 5-minute `mfaToken` plus TOTP code for tokens (second login step) | No |
@@ -24,9 +27,11 @@ Enforced by the global `TenantGuard` (see ADR-009). Every site-scoped request ca
 | `GET` | `/system/hardware-profile` | Detected hardware profile (Development/Budget/Recommended/Performance) and resulting enabled feature flags (FR-HOS-03) | Yes |
 | `GET` | `/audit-log` | Paginated audit trail (filter by user, action, date) — NFR-SEC-05 | Yes |
 | `GET` | `/users` | User roster with per-site memberships (password hashes never serialized) — FR-MT-01 | Yes |
+| `GET` | `/users/roster` | Site-independent roster for the native Users page: `[{id, username, mfaEnabled}]`, no memberships; admin-only (`@NoSite`) | Yes |
 | `POST` | `/users` | Create a login-capable user (`username`, `password` ≥ 8 chars); memberships granted separately | Yes |
 | `DELETE` | `/users/:id` | Remove a user and their memberships | Yes |
 | `POST` | `/users/:id/reset-mfa` | Clear MFA enrollment (lockout recovery, audited) | Yes |
+| `POST` | `/users/by-username/:username/reset-mfa` | Clear MFA enrollment by username so the native Users page can act without Sentinel ids; admin-only (`@NoSite`), audited, returns `{username, reset}` | Yes |
 | `PUT` | `/users/sites/:siteId/members/:userId` | Set a membership RBAC role (`Owner`/`Site-Admin`/`Operator`/`Viewer`) | Yes |
 | `DELETE` | `/users/sites/:siteId/members/:userId` | Remove a site membership | Yes |
 | `GET` | `/sites` | List sites (readable with auth alone) | Yes |

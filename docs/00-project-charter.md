@@ -77,7 +77,7 @@ Full architectural rationale is captured in the ADRs (see §7) and `03-architect
 
 ## 5. Security & Compliance Posture
 
-- Authentication via JWT with refresh tokens; MFA (TOTP, `07-security.md` §2.6) enforced for enrolled users.
+- Authentication via JWT with refresh tokens; MFA (TOTP, `07-security.md` §2.6) enforced at login by the global policy, with per-user enrollment and admin reset.
 - Passwords hashed with Argon2id.
 - Role-based access control (RBAC) shipped in Milestone 4 (`07-security.md` §§2.4–2.5).
 - Multi-site RBAC multitenancy landed in M4 (see ADR-009; pre-M4 deployments run single-admin).

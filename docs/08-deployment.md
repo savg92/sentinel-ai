@@ -97,9 +97,10 @@ services:
       - "8554:8554" # RTSP relay (LAN-only)
       - "8555:8555/tcp" # WebRTC (LAN-only)
       - "8555:8555/udp"
-    # Frigate's own web UI (5000) is intentionally NOT published; only accessed
-    # internally by the backend. All operator-facing traffic goes through the
-    # Sentinel dashboard, not Frigate's UI directly.
+    # Frigate's built-in web UI (5000) is intentionally NOT published; the
+    # forked web app (`web-fork`) serves the operator UI and proxies to the
+    # backend. Frigate's own API stays internal, and login goes through the
+    # fork's login page (the single entry point for Sentinel MFA).
     # Camera onboarding from the dashboard provisions Frigate for real: the
     # backend owns ONLY the sentinel-managed section of frigate.yml (mounted
     # read-write; hand-maintained blocks are never touched), writes the new
@@ -227,6 +228,8 @@ Per `07-security.md` §3, no credential is ever hardcoded in the compose file or
 
 Non-secret, environment-varying configuration (hostnames, ports, hardware profile override) belongs in a `.env` file at the repo root, not in secrets — see `.env.example` for the full list.
 
+**Runtime policy vs. bootstrap env**: `MFA_ENFORCE` is now only the bootstrap/fallback value for Sentinel's MFA policy. The live setting is the `settings.mfa.enforce` row, toggled by an admin at **Settings → System → Authentication** (`GET/PUT /auth/mfa/config`) and applied on the next login/SSO decision without a restart. Keep `MFA_ENFORCE=true` unless you need a deterministic password-only bootstrap; changing it does not override an existing `settings` row.
+
 ### 3.1 Deployment topology (single host, remote Frigate nodes bridged)
 
 The supported topology is one host running the full Compose stack: every service on the internal Docker network, multi-tenancy expressed as logical sites (`site_id`), never as extra hosts. A remote Frigate NVR (garage, gatehouse) joins by bridging its broker into ours: copy `config/mosquitto/bridge.conf.template` per node so the remote `frigate/#` tree lands under `frigate-remote/<node>/`; the ingest service subscribes those topics and namespaces cameras as `<node>/<camera>`, so duplicate camera names on different nodes never collide. Multi-host full-Sentinel fleets (two backends sharing one store) are an explicit non-goal — the single-host design is what keeps the system operable by one maintainer with no VPN, relay, or cross-host secret distribution.
@@ -241,7 +244,7 @@ The broker enforces `config/mosquitto/acl.conf`: anonymous access off, the `sent
 
 - Traefik terminates TLS for the dashboard and API (`sentinel.local`, ports 80→443 redirect), matching the HTTPS base URL defined in `06-api-spec.md` §1.
 - A locally-trusted certificate (e.g. via `mkcert`) is mounted at `./config/traefik/certs`; production/remote-access deployments may instead use Let's Encrypt via Traefik's ACME provider.
-- **Frigate/go2rtc stream ports (8554, 8555) are deliberately exposed directly on the host, bypassing Traefik.** This is a conscious latency trade-off (WebRTC/RTSP relaying through an HTTP reverse proxy adds overhead) rather than an oversight, and is acceptable under the Local-First, Opt-In Egress model (`07-security.md` §1) because these ports are LAN-only and never forwarded to the WAN. Frigate's own web UI is not published at all — the Sentinel dashboard is the only operator-facing surface.
+- **Frigate/go2rtc stream ports (8554, 8555) are deliberately exposed directly on the host, bypassing Traefik.** This is a conscious latency trade-off (WebRTC/RTSP relaying through an HTTP reverse proxy adds overhead) rather than an oversight, and is acceptable under the Local-First, Opt-In Egress model (`07-security.md` §1) because these ports are LAN-only and never forwarded to the WAN. The operator UI is the forked Frigate web app (`web/`); stock Frigate UI is replaced, and Frigate's login page is the single entry point for both Frigate access and Sentinel MFA.
 - The Traefik dashboard is routed behind its own host + basic-auth middleware rather than bound to a bare host port, closing the auth gap in the original config.
 
 ---

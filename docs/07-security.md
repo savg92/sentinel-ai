@@ -7,7 +7,7 @@ Sentinel AI follows a **Local-First, Opt-In Egress model**: every core function 
 ```mermaid
 flowchart LR
     subgraph LAN["Local Network (trusted)"]
-        FE["Next.js Dashboard"]
+        FE["Frigate Web UI<br/>(Sentinel fork)"]
         BE["NestJS API"]
         PG[("PostgreSQL")]
         AI["Python AI Services"]
@@ -46,7 +46,7 @@ All user passwords are hashed using Argon2id prior to storage in PostgreSQL (`us
 
 ### 2.3 Authorization Model
 - **Pre-Milestone 4 state (superseded)**: Single-admin model. Every authenticated user had full access; `users.role` existed in the schema but was not enforced beyond distinguishing "admin" from future roles. Since M4, §§2.4–2.5 are enforced by `TenantGuard`.
-- **Milestone 4**: Full RBAC, replacing the single-admin model — see charter §7 and blueprint roadmap. MFA (TOTP, §2.6) is enforced for enrolled users; until enrollment, account security relies on Argon2id hashing and login rate limiting (§4).
+- **Milestone 4**: Full RBAC, replacing the single-admin model — see charter §7 and blueprint roadmap. MFA (TOTP, §2.6) is enforced by the global policy for enrolled users; when policy is on, unenrolled users are walked through enrollment before any session is issued. With policy off, account security relies on Argon2id hashing and login rate limiting (§4).
 - This phased approach is a deliberate scope decision, not an oversight — it keeps the auth surface small while the platform is single-user, and is revisited before multi-user/multi-site features ship. Forward pointer: Milestone 4 RBAC/view-area proposal in §§2.4–2.5 per ADR-009.
 
 ### 2.4 RBAC roles (Milestone 4 — enforced)
@@ -83,13 +83,15 @@ Tenant-isolation notes: Postgres RLS (`current_setting('app.site_id')` policies 
 
 Per-tenant audit rule: every audit entry carries `audit_log.site_id` with the 1-year minimum retention retained; cross-site reads require Owner.
 
-### 2.6 Multi-Factor Authentication (Milestone 4 — enforced, mandatory)
+### 2.6 Multi-Factor Authentication (Milestone 4 — login-only, admin-controlled)
 
 - **Method**: TOTP (RFC 6238, SHA1, 30s step, 6 digits, ±1 step window) with per-user base32 secrets (`users.mfa_secret`, random 20 bytes) and constant-time code compare.
-- **Mandatory enrollment** (`MFA_ENFORCE`, default true; set to `false` to allow password-only login): a password-valid but unenrolled user receives `{mfaSetupRequired: true, mfaToken, secret, otpauthUrl}` instead of tokens and must complete enrollment (setup → enable → verify) before any session is issued. There is no opt-out path while enforcement is on.
-- **Enrollment** (authenticated, or pre-auth via `mfaToken`): `POST /auth/mfa/setup` returns the secret plus an `otpauth://` URL for the authenticator app; `POST /auth/mfa/enable {code[, mfaToken]}` flips `users.mfa_enabled` only after a valid code; `POST /auth/mfa/disable {code}` clears both columns after a valid code.
-- **Login**: password-valid but MFA-enrolled users receive `{mfaRequired: true, mfaToken}` (5-minute `typ: mfa` JWT, no session rights) instead of tokens; `POST /auth/mfa/verify {mfaToken, code}` exchanges a valid code for the access token plus refresh cookie. Both endpoints rate-limited at 5/min/IP (§4).
-- **Recovery**: no self-service bypass — a locked-out user is reset by direct DB update (`mfa_enabled = false, mfa_secret = NULL`) over an already-authenticated admin session or host shell, and the reset is audit-logged (`mfa.enable` / `mfa.disable` / `login.mfa` / `login.mfa.failure`).
+- **Where the challenge lives**: Frigate remains the identity provider. The forked web UI's login page (`web/src/components/auth/AuthForm.tsx`) collects the password, performs Frigate login, then renders Sentinel's TOTP step inline. Sentinel screens never render a login or MFA form: an unauthenticated panel shows a compact sign-in notice linking to `/login?next=<current path>`, and that page silently acquires the existing Frigate session before prompting for the code. `AuthForm` accepts only same-origin `next` paths (rejecting `//` and `/login` to avoid loops).
+- **Policy**: the enforcement flag is persisted at runtime in the `settings` table (`mfa.enforce`) and toggled from **Settings → System → Authentication** (`GET/PUT /auth/mfa/config`). `MFA_ENFORCE` (default true) is only the bootstrap/fallback value used when the settings row or database is unavailable. With policy off, login and SSO skip both verification and enrollment; turning it back on re-applies to every subsequent login.
+- **Enrollment** (`POST /auth/mfa/setup`, `POST /auth/mfa/enable`, `POST /auth/mfa/disable`): `setup` returns the secret plus an `otpauth://` URL; `enable {code[, mfaToken]}` flips `users.mfa_enabled` only after a valid code; `disable {code}` clears both columns after a valid code. Self-service enrollment and disable live in **Settings → Sentinel AI → Two-factor**; pre-auth enrollment accepts the short-lived `mfaToken`.
+- **Login / SSO**: with policy on, a password-valid (or Frigate-SSO) user who is enrolled receives `{mfaRequired: true, mfaToken}` (5-minute `typ: mfa` JWT, no session rights); an unenrolled user receives `{mfaSetupRequired: true, mfaToken, secret, otpauthUrl}`. `POST /auth/mfa/verify {mfaToken, code}` exchanges a valid code for the access token plus refresh cookie. With policy off, both `POST /auth/login` and `POST /auth/frigate` issue tokens directly. Endpoints are rate-limited at 5/min/IP (§4).
+- **Administration & recovery**: admins see MFA status and a reset action on the native **Settings → Users** page, backed by `GET /users/roster` and `POST /users/by-username/:username/reset-mfa` (both `@NoSite`, admin-only). Reset clears `mfa_enabled`/`mfa_secret`; the user re-enrolls at next login. The id-based `POST /users/:id/reset-mfa` remains for API clients; a direct DB update is the emergency host-shell path.
+- **Audit**: `mfa.enable`, `mfa.disable`, `mfa.reset`, `mfa.policy.enable`, `mfa.policy.disable`, `login.mfa`, and `login.mfa.failure` are written to `audit_log`.
 
 ---
 

@@ -337,7 +337,9 @@ CREATE TABLE users (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     username VARCHAR(100) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL, -- Argon2id
-    role VARCHAR(20) NOT NULL DEFAULT 'admin', -- single-admin model until RBAC (Milestone 4)
+    role VARCHAR(20) NOT NULL DEFAULT 'admin', -- platform role; site access is expressed by site_members RBAC (Milestone 4)
+    mfa_secret VARCHAR(64), -- base32 TOTP secret; NULL until enrollment
+    mfa_enabled BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -354,6 +356,20 @@ CREATE TABLE audit_log (
 
 CREATE INDEX idx_audit_log_user_time ON audit_log (user_id, created_at DESC);
 ```
+
+### 3.11 `settings` (runtime policy toggles)
+
+Small key/value store so admins can change system policy without editing compose env vars or restarting. Migration `015_settings`.
+
+```sql
+CREATE TABLE settings (
+    key VARCHAR(100) PRIMARY KEY,
+    value VARCHAR(255) NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+```
+
+Current key: `mfa.enforce` (`"true"`/`"false"`). The backend reads it on each login/SSO decision; a missing row or an unreachable database falls back to the `MFA_ENFORCE` environment variable (default true). Writes are admin-only and audited (`mfa.policy.enable` / `mfa.policy.disable`).
 
 ---
 
