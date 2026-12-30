@@ -100,24 +100,34 @@ All system documentation, architecture decision records, and specification manua
 
 ---
 
-## 🚀 Quick Start (Development)
+## 🚀 Quick Start
 
 Detailed instructions are available in [`docs/08-deployment.md`](./docs/08-deployment.md).
 
+The stack is runtime-agnostic (Docker Compose or rootless Podman) and all
+server-, hardware-, and camera-specific settings live in one gitignored
+`.env.host` file (see [`.env.host.example`](./.env.host.example)):
+
 ```bash
-# Clone the repository
 git clone https://github.com/savg92/sentinel-ai.git
 cd sentinel-ai
 
-# Generate required secrets (DB password, JWT keys, Redis/MQTT credentials)
-# — the stack will not start without these; see docs/08-deployment.md §3
-./scripts/generate-secrets.sh
+cp .env.host.example .env.host   # set your host address, ports, runtime, cameras
+./scripts/install.sh             # idempotent: secrets, config, stack, cameras, admin
+```
 
-# Launch the base stack (Development hardware profile, Mock face provider)
+`install.sh` generates all secrets and `.env`, renders the host-specific
+Frigate/Traefik/compose files, starts the stack, registers the cameras, and
+syncs Frigate's admin password with `secrets/admin_password.txt`. Re-running it
+is safe. For a manual Docker-only development start:
+
+```bash
+./scripts/generate-secrets.sh
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 ```
 
-Once running, the dashboard is available at `https://sentinel.local` (self-signed/local cert — see `docs/08-deployment.md` §4 for trusting it locally).
+Once running, the dashboard is available at the `https://<HOST_ADDR>:<HTTPS_PORT>`
+configured in `.env.host` (self-signed/local cert — see `docs/08-deployment.md` §4 for trusting it locally).
 
 ---
 

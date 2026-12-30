@@ -22,3 +22,8 @@ __pycache__/
 # Local environment overrides (test URLs, hostnames) — never commit; see .env.example.
 .env
 .env.*.local
+# Per-server deployment profile (generated host configs + credentials).
+.env.host
+compose.host.yml
+config/*.host.yml
+config/traefik/dynamic/*.host.yml

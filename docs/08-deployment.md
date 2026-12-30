@@ -216,17 +216,17 @@ Per `07-security.md` §3, no credential is ever hardcoded in the compose file or
 
 ```bash
 ./scripts/generate-secrets.sh
-# Creates secrets/* (DB, Redis, MQTT service account, JWT keypair) and
-# config/mosquitto/passwd (service account, via mosquitto_passwd when
-# mosquitto-clients is installed — otherwise the script prints the exact
-# fallback command). Per-site edge credentials afterwards:
+# Idempotent. Creates secrets/* (DB, admin password, Redis, MQTT service
+# account, channel key, AI token, JWT keypair), config/traefik/certs/*,
+# config/mosquitto/passwd (when mosquitto_passwd is installed), and .env
+# from .env.example with FRIGATE_MQTT_PASSWORD filled in. Never overwrites
+# existing secrets. Per-site edge credentials afterwards:
 # ./scripts/mqtt-add-site-user.sh <site-id>
 # Telegram/SMTP credentials are populated manually by the user during onboarding,
 # since they're optional per FR-NFS-04 (notifications never gate core functionality).
 ```
 
-
-Non-secret, environment-varying configuration (hostnames, ports, hardware profile override) belongs in a `.env` file at the repo root, not in secrets — see `.env.example` for the full list.
+Non-secret, environment-varying configuration (hostnames, ports, hardware profile override) belongs in a `.env` file at the repo root, not in secrets — see `.env.example` for the full list. The backend mounts `secrets/admin_password.txt` as `ADMIN_PASSWORD_FILE` and runs `bun run seed` at startup, so the initial admin account exists automatically on first boot; the two-stage login authenticates against Frigate first and then enforces Sentinel's TOTP enrollment. Frigate's own auth database persists in the `frigate_config` volume, so `install.sh` syncs Frigate's admin password with `secrets/admin_password.txt` on every run.
 
 **Runtime policy vs. bootstrap env**: `MFA_ENFORCE` is now only the bootstrap/fallback value for Sentinel's MFA policy. The live setting is the `settings.mfa.enforce` row, toggled by an admin at **Settings → System → Authentication** (`GET/PUT /auth/mfa/config`) and applied on the next login/SSO decision without a restart. Keep `MFA_ENFORCE=true` unless you need a deterministic password-only bootstrap; changing it does not override an existing `settings` row.
 
@@ -242,10 +242,12 @@ The broker enforces `config/mosquitto/acl.conf`: anonymous access off, the `sent
 
 ## 4. TLS & Reverse Proxy Routing
 
-- Traefik terminates TLS for the dashboard and API (`sentinel.local`, ports 80→443 redirect), matching the HTTPS base URL defined in `06-api-spec.md` §1.
+- Traefik terminates TLS for the dashboard and API (`sentinel.local` plus the configured `HOST_ADDR`, HTTP→HTTPS redirect), matching the HTTPS base URL defined in `06-api-spec.md` §1.
 - A locally-trusted certificate (e.g. via `mkcert`) is mounted at `./config/traefik/certs`; production/remote-access deployments may instead use Let's Encrypt via Traefik's ACME provider.
 - **Frigate/go2rtc stream ports (8554, 8555) are deliberately exposed directly on the host, bypassing Traefik.** This is a conscious latency trade-off (WebRTC/RTSP relaying through an HTTP reverse proxy adds overhead) rather than an oversight, and is acceptable under the Local-First, Opt-In Egress model (`07-security.md` §1) because these ports are LAN-only and never forwarded to the WAN. The operator UI is the forked Frigate web app (`web/`); stock Frigate UI is replaced, and Frigate's login page is the single entry point for both Frigate access and Sentinel MFA.
 - The Traefik dashboard is routed behind its own host + basic-auth middleware rather than bound to a bare host port, closing the auth gap in the original config.
+- **Host- and camera-specific routing** (published ports, dashboard address/IP, camera inventory, RTSP paths, credentials) lives in the gitignored `.env.host` file templated by `.env.host.example`; `scripts/host-config.py` renders `compose.host.yml`, `config/frigate.host.yml`, and `config/traefik/dynamic/routes.host.yml`. Traefik uses its file provider (no `/var/run/docker.sock`), so the same setup works on Docker and rootless Podman.
+- `web/nginx.conf` resolves upstream containers via `resolver 127.0.0.11 10.89.0.1 valid=10s` (Docker embedded DNS and rootless Podman netavark) with variable `proxy_pass`, so recreating Frigate or backend never leaves nginx caching a stale container IP (502).
 
 ---
 
@@ -289,6 +291,23 @@ Recording loss is evidence loss: schedule `./scripts/backup.sh` from host cron (
 ---
 
 ## 8. Deployment Commands
+
+### Recommended: one-command, server-agnostic install
+
+```bash
+cp .env.host.example .env.host   # set HOST_ADDR, ports, RUNTIME, CAMERAS, credentials
+./scripts/install.sh             # idempotent: secrets, host config, stack, cameras, admin
+```
+
+`scripts/install.sh` auto-detects Docker Compose or rootless Podman (installing a
+compose provider and enabling `podman.socket` if needed), generates secrets and
+`.env`, prepares Mosquitto credentials, applies rootless UID/SELinux fixes when
+required, renders the host-specific compose/Frigate/Traefik files, starts the
+stack, registers the cameras in Postgres, and syncs Frigate's admin password.
+Re-running it is safe. The dashboard is then at
+`https://<HOST_ADDR>:<HTTPS_PORT>`.
+
+### Manual / hardware-profile overrides
 
 ```bash
 # One-time setup: generate all secrets (see §3)

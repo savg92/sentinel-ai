@@ -187,6 +187,7 @@ services:
       - /dev/bus/usb:/dev/bus/usb # Performance profile only; omit on Budget/Recommended
     volumes:
       - /etc/localtime:/etc/localtime:ro
+      - frigate_config:/config # persists Frigate users/auth and model cache across recreates
       - ./config/frigate.yml:/config/config.yml
       - frigate_media:/media/frigate
     ports:
@@ -232,6 +233,7 @@ services:
       SMTP_CREDENTIALS_FILE: /run/secrets/smtp_credentials
       CHANNEL_CONFIG_KEY_FILE: /run/secrets/channel_config_key
       AI_SERVICE_TOKEN_FILE: /run/secrets/ai_service_token
+      ADMIN_PASSWORD_FILE: /run/secrets/admin_password
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false} # true when the API is served over TLS (Traefik)
       FRIGATE_INTERNAL_URL: https://frigate:8971 # SSO: validate Frigate's session cookie (authenticated port)
       FRIGATE_CONFIG_PATH: /config/frigate.yml # UI provisioning target (see volumes); unset to disable file provisioning
@@ -249,6 +251,7 @@ services:
       - smtp_credentials
       - channel_config_key
       - ai_service_token
+      - admin_password
     volumes:
       - snapshot_data:/data/snapshots
       # UI camera provisioning: the backend rewrites ONLY the marked managed
@@ -408,6 +411,7 @@ volumes:
   postgres_data:
   redis_data:
   mosquitto_data:
+  frigate_config:
   frigate_media:
   ai_models:
   snapshot_data:
@@ -437,3 +441,5 @@ secrets:
     file: ./secrets/channel_config_key.txt
   ai_service_token:
     file: ./secrets/ai_service_token.txt
+  admin_password:
+    file: ./secrets/admin_password.txt

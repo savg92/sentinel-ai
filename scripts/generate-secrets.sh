@@ -3,6 +3,10 @@
 # The stack will not start without these. Idempotent: never overwrites existing files.
 set -euo pipefail
 mkdir -p secrets
+if [ ! -f .env ] && [ -f .env.example ]; then
+  cp .env.example .env
+  echo "wrote .env (from .env.example)"
+fi
 
 gen() { # $1 = file, $2... = command to fill it
   local file="$1"; shift
@@ -10,6 +14,7 @@ gen() { # $1 = file, $2... = command to fill it
 }
 
 gen secrets/db_password.txt openssl rand -hex 32
+gen secrets/admin_password.txt openssl rand -base64 24
 gen secrets/redis_password.txt openssl rand -hex 32
 gen secrets/channel_config_key.txt openssl rand -hex 32
 gen secrets/ai_service_token.txt openssl rand -hex 32
@@ -48,7 +53,12 @@ if [ -f config/mosquitto/passwd ] && command -v mosquitto_passwd >/dev/null 2>&1
     echo "keep frigate MQTT user"
   fi
 fi
-echo "export FRIGATE_MQTT_PASSWORD for compose: export FRIGATE_MQTT_PASSWORD=\$(cat secrets/frigate_mqtt_password.txt)"
+# ~/.env is gitignored; compose reads it automatically so no manual export is
+# needed before `docker compose up -d`.
+if [ -f .env ] && ! grep -q '^FRIGATE_MQTT_PASSWORD=' .env; then
+  printf 'FRIGATE_MQTT_PASSWORD=%s\n' "$(cat secrets/frigate_mqtt_password.txt)" >> .env
+  echo "added FRIGATE_MQTT_PASSWORD to .env"
+fi
 if [ ! -f secrets/jwt_private_key.pem ]; then
   openssl genrsa -out secrets/jwt_private_key.pem 2048
   openssl rsa -in secrets/jwt_private_key.pem -pubout -out secrets/jwt_public_key.pem
