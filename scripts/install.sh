@@ -68,30 +68,46 @@ set_env FRIGATE_MQTT_PASSWORD "$(cat secrets/frigate_mqtt_password.txt)"
 chmod 600 .env
 
 # Ensure Mosquitto's password file matches the generated service credentials.
+if [ "$RUNTIME" = podman ] && [ "$(id -u)" -ne 0 ]; then
+  # Reclaim files handed to the container user (1883) on a previous run so
+  # the host can rewrite and SELinux-label them before handing them back.
+  for f in config/mosquitto/acl.conf config/mosquitto/passwd; do
+    [ -e "$f" ] && podman unshare chown 0:0 "$f"
+  done
+fi
 SENTINEL_PW=$(sed -n 's|^mqtt://sentinel:\([^@]*\)@.*|\1|p' secrets/mqtt_url.txt)
 FRIGATE_PW=$(cat secrets/frigate_mqtt_password.txt)
+mkdir -p config/mosquitto
+# Create the file first: otherwise the compose bind mount auto-creates a
+# directory at this path when the host has no mosquitto_passwd binary.
+touch config/mosquitto/passwd
 if command -v mosquitto_passwd >/dev/null 2>&1; then
   mosquitto_passwd -c -b config/mosquitto/passwd sentinel "$SENTINEL_PW"
   mosquitto_passwd -b config/mosquitto/passwd frigate "$FRIGATE_PW"
 else
   echo "== generating mosquitto passwd via container"
-  "${COMPOSE[@]}" run --rm --no-deps --volume "$ROOT/config/mosquitto:/mosquitto/hostcfg" \
-    --entrypoint sh mosquitto -c \
-    'mosquitto_passwd -c -b /mosquitto/hostcfg/passwd sentinel "$1" && mosquitto_passwd -b /mosquitto/hostcfg/passwd frigate "$2"' \
-    _ "$SENTINEL_PW" "$FRIGATE_PW"
+  # Generate inside the container and stream the file out to stdout; writing
+  # into a host bind mount fails under rootless Podman (container uid 1883
+  # does not own the host file) and SELinux.
+  "${COMPOSE[@]}" run --rm --no-deps --entrypoint sh mosquitto -c \
+    'mosquitto_passwd -c -b /tmp/passwd sentinel "$1" && mosquitto_passwd -b /tmp/passwd frigate "$2" && cat /tmp/passwd' \
+    _ "$SENTINEL_PW" "$FRIGATE_PW" > config/mosquitto/passwd
 fi
+chmod 600 config/mosquitto/passwd
 
 echo "== rendering host configs"
 python3 scripts/host-config.py
 
+# Label bind mounts while the host user still owns the files: SELinux chcon
+# rejects files already chowned to a subuid UID by `podman unshare chown`.
+if command -v getenforce >/dev/null 2>&1 && [ "$(getenforce)" = Enforcing ]; then
+  chcon -Rt container_file_t secrets config/mosquitto config/traefik/certs \
+    config/traefik/dynamic .env config/frigate.host.yml config/frigate.yml
+fi
 if [ "$RUNTIME" = podman ] && [ "$(id -u)" -ne 0 ]; then
   # Rootless Podman maps only the host UID plus /etc/subuid into containers;
   # the mosquitto image user (1883) must own its bind-mounted ACL/passwd.
   podman unshare sh -c 'chown 1883:1883 config/mosquitto/acl.conf config/mosquitto/passwd && chmod 600 config/mosquitto/acl.conf config/mosquitto/passwd'
-fi
-if command -v getenforce >/dev/null 2>&1 && [ "$(getenforce)" = Enforcing ]; then
-  chcon -Rt container_file_t secrets config/mosquitto config/traefik/certs \
-    .env config/frigate.host.yml config/traefik/dynamic/routes.host.yml
 fi
 
 echo "== starting stack"

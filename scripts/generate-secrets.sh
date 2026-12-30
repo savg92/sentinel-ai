@@ -67,17 +67,53 @@ fi
 touch secrets/telegram_bot_token.txt secrets/smtp_credentials.txt secrets/grafana_admin_password.txt
 if [ ! -s secrets/grafana_admin_password.txt ]; then openssl rand -base64 24 > secrets/grafana_admin_password.txt; fi
 
-# Local TLS certificate for the sentinel.local entry point (browsers still
-# warn: this is a self-signed cert for a single host, not a public CA).
+# Local TLS: a private local CA signs the entry-point leaf so client devices
+# can trust it once (instead of an untrusted self-signed cert). The leaf is
+# valid for <398 days (Apple/Safari limit) and its SAN includes HOST_ADDR.
 mkdir -p config/traefik/certs
-if [ ! -f config/traefik/certs/sentinel.local.crt ]; then
-  openssl req -x509 -newkey rsa:2048 -sha256 -days 825 -nodes \
-    -keyout config/traefik/certs/sentinel.local.key \
-    -out config/traefik/certs/sentinel.local.crt \
-    -subj "/CN=sentinel.local" \
-    -addext "subjectAltName=DNS:sentinel.local,DNS:traefik.sentinel.local,DNS:localhost,IP:127.0.0.1" >/dev/null 2>&1
-  echo "wrote config/traefik/certs/sentinel.local.{crt,key}"
+CA_KEY=config/traefik/certs/local-ca.key
+CA_CRT=config/traefik/certs/local-ca.crt
+LEAF_KEY=config/traefik/certs/sentinel.local.key
+LEAF_CRT=config/traefik/certs/sentinel.local.crt
+HOST_ADDR="${HOST_ADDR:-}"
+if [ -z "$HOST_ADDR" ] && [ -f .env.host ]; then
+  HOST_ADDR=$(sed -n 's/^HOST_ADDR=//p' .env.host | tail -n1 | tr -d "\"' ")
 fi
+HOST_ADDR="${HOST_ADDR:-sentinel.local}"
+SAN="DNS:sentinel.local,DNS:traefik.sentinel.local,DNS:localhost,IP:127.0.0.1"
+case "$HOST_ADDR" in
+  localhost|sentinel.local|127.0.0.1) ;;
+  *[!0-9.]*) SAN="$SAN,DNS:$HOST_ADDR" ;;
+  *) SAN="$SAN,IP:$HOST_ADDR" ;;
+esac
+if [ ! -s "$CA_KEY" ] || [ ! -s "$CA_CRT" ]; then
+  openssl req -x509 -newkey rsa:3072 -sha256 -days 3650 -nodes \
+    -keyout "$CA_KEY" -out "$CA_CRT" -subj "/CN=Sentinel AI Local CA" \
+    -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
+    -addext "keyUsage=critical,keyCertSign,cRLSign" >/dev/null 2>&1
+  echo "wrote $CA_CRT (trust this CA on client devices to remove TLS warnings)"
+fi
+if [ ! -s "$LEAF_CRT" ] || [ ! -s "$LEAF_KEY" ] \
+   || ! openssl verify -CAfile "$CA_CRT" "$LEAF_CRT" >/dev/null 2>&1 \
+   || ! openssl x509 -in "$LEAF_CRT" -noout -ext subjectAltName 2>/dev/null | grep -qF "$HOST_ADDR"; then
+  tmpdir=$(mktemp -d)
+  openssl req -new -newkey rsa:2048 -nodes -keyout "$LEAF_KEY" \
+    -out "$tmpdir/leaf.csr" -subj "/CN=sentinel.local" >/dev/null 2>&1
+  cat > "$tmpdir/ext.cnf" <<EOF
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+subjectAltName=$SAN
+EOF
+  openssl x509 -req -in "$tmpdir/leaf.csr" -CA "$CA_CRT" -CAkey "$CA_KEY" \
+    -CAcreateserial -out "$tmpdir/leaf.crt" -days 397 -sha256 \
+    -extfile "$tmpdir/ext.cnf" >/dev/null 2>&1
+  cat "$tmpdir/leaf.crt" "$CA_CRT" > "$LEAF_CRT"
+  rm -rf "$tmpdir"
+  echo "wrote $LEAF_CRT (signed by local CA; SAN=$SAN)"
+fi
+chmod 600 "$CA_KEY" "$LEAF_KEY"
+chmod 644 "$CA_CRT" "$LEAF_CRT"
 
 # Traefik dashboard basic-auth (the dashboard router references this file).
 mkdir -p config/traefik/dynamic

@@ -127,7 +127,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 ```
 
 Once running, the dashboard is available at the `https://<HOST_ADDR>:<HTTPS_PORT>`
-configured in `.env.host` (self-signed/local cert — see `docs/08-deployment.md` §4 for trusting it locally).
+configured in `.env.host` (signed by the generated local CA — trust `config/traefik/certs/local-ca.crt` on client devices; see `docs/08-deployment.md` §4).
 
 ---
 
