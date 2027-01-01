@@ -80,12 +80,25 @@ if [ -z "$HOST_ADDR" ] && [ -f .env.host ]; then
   HOST_ADDR=$(sed -n 's/^HOST_ADDR=//p' .env.host | tail -n1 | tr -d "\"' ")
 fi
 HOST_ADDR="${HOST_ADDR:-sentinel.local}"
+EXTRA_ADDRS="$HOST_ADDR ${HOST_EXTRA_ADDRS:-}"
+# Include every local IPv4 (LAN, Tailscale/VPN, etc.) so the dashboard works
+# over any interface the server is reachable on, without per-host edits.
+if command -v hostname >/dev/null 2>&1; then
+  EXTRA_ADDRS="$EXTRA_ADDRS $(hostname -I 2>/dev/null || true)"
+elif command -v ip >/dev/null 2>&1; then
+  EXTRA_ADDRS="$EXTRA_ADDRS $(ip -4 -br addr 2>/dev/null | tr '/' ' ' | awk '$1 ~ /^[0-9]+\./ {print $2}')"
+fi
 SAN="DNS:sentinel.local,DNS:traefik.sentinel.local,DNS:localhost,IP:127.0.0.1"
-case "$HOST_ADDR" in
-  localhost|sentinel.local|127.0.0.1) ;;
-  *[!0-9.]*) SAN="$SAN,DNS:$HOST_ADDR" ;;
-  *) SAN="$SAN,IP:$HOST_ADDR" ;;
-esac
+for addr in $(printf '%s' "$EXTRA_ADDRS" | tr ',' ' '); do
+  case "$addr" in
+    ''|localhost|sentinel.local|127.0.0.1) ;;
+    *:*) ;; # skip IPv6 link/tailscale addresses
+    *[!0-9.]*) SAN="$SAN,DNS:$addr" ;;
+    *) SAN="$SAN,IP:$addr" ;;
+  esac
+done
+# Deduplicate SAN entries while preserving order.
+SAN=$(printf '%s' "$SAN" | tr ',' '\n' | awk '!seen[$0]++' | paste -sd, -)
 if [ ! -s "$CA_KEY" ] || [ ! -s "$CA_CRT" ]; then
   openssl req -x509 -newkey rsa:3072 -sha256 -days 3650 -nodes \
     -keyout "$CA_KEY" -out "$CA_CRT" -subj "/CN=Sentinel AI Local CA" \
@@ -93,9 +106,21 @@ if [ ! -s "$CA_KEY" ] || [ ! -s "$CA_CRT" ]; then
     -addext "keyUsage=critical,keyCertSign,cRLSign" >/dev/null 2>&1
   echo "wrote $CA_CRT (trust this CA on client devices to remove TLS warnings)"
 fi
+REGEN_LEAF=0
 if [ ! -s "$LEAF_CRT" ] || [ ! -s "$LEAF_KEY" ] \
-   || ! openssl verify -CAfile "$CA_CRT" "$LEAF_CRT" >/dev/null 2>&1 \
-   || ! openssl x509 -in "$LEAF_CRT" -noout -ext subjectAltName 2>/dev/null | grep -qF "$HOST_ADDR"; then
+   || ! openssl verify -CAfile "$CA_CRT" "$LEAF_CRT" >/dev/null 2>&1; then
+  REGEN_LEAF=1
+else
+  CUR_SAN=$(openssl x509 -in "$LEAF_CRT" -noout -ext subjectAltName 2>/dev/null | tr '\n' ',')
+  for entry in $(printf '%s' "$SAN" | tr ',' '\n'); do
+    val=${entry#*:}
+    case "$val" in
+      sentinel.local|traefik.sentinel.local|localhost|127.0.0.1) ;;
+      *) printf '%s' "$CUR_SAN" | grep -qF "$val" || REGEN_LEAF=1 ;;
+    esac
+  done
+fi
+if [ "$REGEN_LEAF" -eq 1 ]; then
   tmpdir=$(mktemp -d)
   openssl req -new -newkey rsa:2048 -nodes -keyout "$LEAF_KEY" \
     -out "$tmpdir/leaf.csr" -subj "/CN=sentinel.local" >/dev/null 2>&1
