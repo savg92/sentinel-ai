@@ -307,6 +307,12 @@ stack, registers the cameras in Postgres, and syncs Frigate's admin password.
 Re-running it is safe. The dashboard is then at
 `https://<HOST_ADDR>:<HTTPS_PORT>`.
 
+`scripts/camera-settings.py` (also installed as a systemd user timer running
+every `CAMERA_TIME_SYNC_MINUTES`) syncs every camera's OSD clock to server
+time and enforces optional per-camera `CAMERA_MIRROR` / `CAMERA_ROTATE`
+settings from `.env.host` (e.g. `CAMERA_MIRROR=cam_2=3` for horizontal +
+vertical flip). Offline cameras are reported without failing the run.
+
 ### Manual / hardware-profile overrides
 
 ```bash

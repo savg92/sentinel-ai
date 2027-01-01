@@ -117,6 +117,39 @@ echo "== registering cameras"
 python3 scripts/host-config.py --print-camera-sql \
   | "${COMPOSE[@]}" exec -T postgres psql -U sentinel -d sentinel_ai
 
+echo "== syncing camera clocks and image settings"
+python3 scripts/camera-settings.py --env-file .env.host
+
+echo "== installing periodic camera sync timer"
+if command -v systemctl >/dev/null 2>&1 && [ -n "${XDG_RUNTIME_DIR:-}" ]; then
+  UNIT_DIR="$HOME/.config/systemd/user"
+  mkdir -p "$UNIT_DIR"
+  INTERVAL=${CAMERA_TIME_SYNC_MINUTES:-15}
+  cat > "$UNIT_DIR/sentinel-camera-settings.service" <<EOF
+[Unit]
+Description=Sync Sentinel camera OSD clocks and image settings
+
+[Service]
+Type=oneshot
+WorkingDirectory=$ROOT
+ExecStart=/usr/bin/python3 $ROOT/scripts/camera-settings.py --env-file $ROOT/.env.host
+EOF
+  cat > "$UNIT_DIR/sentinel-camera-settings.timer" <<EOF
+[Unit]
+Description=Sync camera clocks every $INTERVAL minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=${INTERVAL}min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+  systemctl --user daemon-reload
+  systemctl --user enable --now sentinel-camera-settings.timer >/dev/null 2>&1 || true
+fi
+
 echo "== syncing Frigate admin password with secrets/admin_password.txt"
 ADMIN_PW=$(cat secrets/admin_password.txt)
 for _ in $(seq 1 30); do
